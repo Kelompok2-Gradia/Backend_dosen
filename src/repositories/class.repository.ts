@@ -223,6 +223,83 @@ export class ClassRepository {
   adminDelete(classId: number): void {
     db.prepare("DELETE FROM classes WHERE id = ?").run(classId);
   }
+
+  getClassAssignments(classId: number): any[] {
+    const enrolledRow = db
+      .prepare("SELECT COUNT(id) as cnt FROM class_enrollments WHERE class_id = ?")
+      .get(classId) as { cnt: number } | undefined;
+    const totalStudents = enrolledRow?.cnt || 0;
+
+    const rows = db.prepare(`
+      SELECT a.id, a.class_id, a.title, a.description, a.deadline, a.created_at,
+             COUNT(sub.id) as submitted_count
+      FROM assignments a
+      LEFT JOIN assignment_submissions sub ON a.id = sub.assignment_id
+      WHERE a.class_id = ?
+      GROUP BY a.id
+      ORDER BY a.deadline ASC, a.id DESC
+    `).all(classId) as any[];
+
+    return rows.map((row) => ({
+      ...row,
+      total_students: totalStudents,
+    }));
+  }
+
+  createAssignment(
+    classId: number,
+    data: { title: string; description?: string; deadline: string }
+  ): any {
+    const stmt = db.prepare(`
+      INSERT INTO assignments (class_id, title, description, deadline)
+      VALUES (?, ?, ?, ?)
+    `);
+    const info = stmt.run(
+      classId,
+      data.title.trim(),
+      (data.description || "").trim(),
+      data.deadline.trim()
+    );
+    const id = Number(info.lastInsertRowid);
+    return db
+      .prepare("SELECT id, class_id, title, description, deadline, created_at FROM assignments WHERE id = ?")
+      .get(id);
+  }
+
+  findAssignmentByIdAndClassId(assignmentId: number, classId: number): any | null {
+    const row = db
+      .prepare("SELECT id, class_id, title, description, deadline, created_at FROM assignments WHERE id = ? AND class_id = ?")
+      .get(assignmentId, classId);
+    return row || null;
+  }
+
+  getAssignmentSubmissions(classId: number, assignmentId: number): any[] {
+    const stmt = db.prepare(`
+      SELECT
+        s.id as student_id,
+        s.nim,
+        s.name,
+        s.email,
+        s.prodi,
+        sub.id as submission_id,
+        sub.file_url,
+        sub.notes,
+        sub.submitted_at,
+        sub.score,
+        CASE
+          WHEN sub.id IS NOT NULL THEN sub.status
+          WHEN a.deadline < DATETIME('now') THEN 'Terlewat'
+          ELSE 'Belum Mengumpulkan'
+        END as submission_status
+      FROM class_enrollments ce
+      JOIN students s ON ce.student_id = s.id
+      JOIN assignments a ON a.id = ? AND a.class_id = ce.class_id
+      LEFT JOIN assignment_submissions sub ON sub.assignment_id = a.id AND sub.student_id = s.id
+      WHERE ce.class_id = ?
+      ORDER BY s.nim ASC
+    `);
+    return stmt.all(assignmentId, classId) as any[];
+  }
 }
 
 export const classRepository = new ClassRepository();

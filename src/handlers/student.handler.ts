@@ -185,6 +185,12 @@ export class StudentHandler {
       return;
     }
 
+    const assignment = this.studentRepo.getAssignmentById(assignmentId);
+    if (!assignment) {
+      res.status(404).json({ error: "Tugas tidak ditemukan." });
+      return;
+    }
+
     const result = this.studentRepo.submitAssignment(
       studentId,
       assignmentId,
@@ -192,7 +198,14 @@ export class StudentHandler {
       body.notes
     );
 
-    realtimeService.emitToUser("student", studentId, "assignment_submitted", { assignmentId });
+    realtimeService.emitToUser("student", studentId, "assignment_submitted", {
+      assignmentId,
+      classId: assignment.class_id,
+    });
+    realtimeService.emitToClassLecturer(assignment.class_id, "assignment_submitted", {
+      assignmentId,
+      studentId,
+    });
 
     res.json(result);
   };

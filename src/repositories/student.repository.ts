@@ -314,7 +314,23 @@ export class StudentRepository {
   // -------------------------------------------------------------
   // FITUR MOBILE 1: PRESENSI & KEHADIRAN (ATTENDANCES)
   // -------------------------------------------------------------
+  private closeExpiredAttendanceSessions(): void {
+    try {
+      db.prepare(`
+        UPDATE attendance_sessions
+        SET is_open = 0, closed_at = COALESCE(closed_at, expires_at, CURRENT_TIMESTAMP)
+        WHERE is_open = 1
+          AND expires_at IS NOT NULL
+          AND julianday(expires_at) <= julianday('now')
+      `).run();
+    } catch {
+      // Abaikan jika kolom belum siap
+    }
+  }
+
   getStudentAttendances(studentId: number) {
+    this.closeExpiredAttendanceSessions();
+
     const courses = db.prepare(`
       SELECT c.id as class_id, c.code, c.title, c.schedule, c.room
       FROM class_enrollments ce
@@ -344,7 +360,7 @@ export class StudentRepository {
 
       // Sinkronisasi sesi presensi aktif dari dosen (attendance_sessions)
       const openSession = db.prepare(`
-        SELECT id, pertemuan, opened_at
+        SELECT id, pertemuan, opened_at, duration_minutes, expires_at
         FROM attendance_sessions
         WHERE class_id = ? AND is_open = 1
         ORDER BY pertemuan DESC LIMIT 1
@@ -365,6 +381,8 @@ export class StudentRepository {
         keterangan: `${hadir} dari ${total} pertemuan dihadiri`,
         dibuka: !!openSession,
         active_pertemuan: openSession ? openSession.pertemuan : null,
+        duration_minutes: openSession?.duration_minutes ?? null,
+        expires_at: openSession?.expires_at ?? null,
       };
     });
 
@@ -391,6 +409,13 @@ export class StudentRepository {
             ORDER BY id DESC LIMIT 1
           `).get(studentId, activeCourse.class_id) as any);
 
+      const batasText = activeCourse.expires_at
+        ? `Ditutup ${new Date(activeCourse.expires_at).toLocaleTimeString("id-ID", {
+            hour: "2-digit",
+            minute: "2-digit",
+          })} WIB`
+        : "Sesi Aktif";
+
       activeSession = {
         class_id: activeCourse.class_id,
         nama: activeCourse.nama,
@@ -398,7 +423,9 @@ export class StudentRepository {
         schedule: activeCourse.schedule,
         room: activeCourse.room,
         pertemuan: activeCourse.active_pertemuan || 1,
-        batas: "Sesi Aktif",
+        batas: batasText,
+        duration_minutes: activeCourse.duration_minutes ?? null,
+        expires_at: activeCourse.expires_at ?? null,
         sudahAbsen: !!todayAttendance,
         status: todayAttendance ? todayAttendance.status : null,
         notes: todayAttendance ? todayAttendance.notes : null,
@@ -420,6 +447,8 @@ export class StudentRepository {
   }
 
   checkInAttendance(studentId: number, classId: number, type: "Luring" | "Daring" = "Luring") {
+    this.closeExpiredAttendanceSessions();
+
     const openSession = db.prepare(`
       SELECT pertemuan FROM attendance_sessions
       WHERE class_id = ? AND is_open = 1
@@ -478,6 +507,8 @@ export class StudentRepository {
   }
 
   applyLeave(studentId: number, classId: number, status: "izin" | "sakit", reason: string, attachmentUrl?: string) {
+    this.closeExpiredAttendanceSessions();
+
     const openSession = db.prepare(`
       SELECT pertemuan FROM attendance_sessions
       WHERE class_id = ? AND is_open = 1
@@ -573,6 +604,13 @@ export class StudentRepository {
       counts,
       assignments: items,
     };
+  }
+
+  getAssignmentById(assignmentId: number): { id: number; class_id: number; title: string } | null {
+    const row = db
+      .prepare("SELECT id, class_id, title FROM assignments WHERE id = ?")
+      .get(assignmentId) as { id: number; class_id: number; title: string } | undefined;
+    return row || null;
   }
 
   submitAssignment(studentId: number, assignmentId: number, fileUrl?: string, notes?: string) {

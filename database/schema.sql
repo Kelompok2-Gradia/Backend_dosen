@@ -145,6 +145,8 @@ CREATE TABLE IF NOT EXISTS attendance_sessions (
     is_open INTEGER NOT NULL DEFAULT 0,
     opened_at DATETIME DEFAULT NULL,
     closed_at DATETIME DEFAULT NULL,
+    duration_minutes INTEGER DEFAULT NULL,
+    expires_at DATETIME DEFAULT NULL,
     date DATE DEFAULT CURRENT_DATE,
     UNIQUE(class_id, pertemuan)
 );

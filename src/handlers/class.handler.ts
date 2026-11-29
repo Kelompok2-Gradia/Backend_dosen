@@ -3,7 +3,8 @@ import { ClassRepository, classRepository } from "../repositories/class.reposito
 import { StudentRepository, studentRepository } from "../repositories/student.repository.js";
 import { GradeRepository, gradeRepository } from "../repositories/grade.repository.js";
 import { AuthRequest } from "../middleware/auth.js";
-import { CreateClassDto, UpdateClassDto, EnrollStudentDto } from "../dto/class.dto.js";
+import { CreateClassDto, UpdateClassDto, EnrollStudentDto, CreateAssignmentDto } from "../dto/class.dto.js";
+import { realtimeService } from "../services/realtime.service.js";
 
 export class ClassHandler {
   constructor(
@@ -129,6 +130,87 @@ export class ClassHandler {
 
     this.studentRepo.unenrollStudent(classId, studentId);
     res.json({ message: "Mahasiswa berhasil dikeluarkan dari kelas." });
+  };
+
+  getClassAssignments = (req: AuthRequest, res: Response): void => {
+    const lecturerId = req.user!.id;
+    const classId = Number(req.params.id);
+
+    if (isNaN(classId)) {
+      res.status(400).json({ error: "ID Kelas tidak valid." });
+      return;
+    }
+
+    const classCheck = this.classRepo.findByIdAndLecturerId(classId, lecturerId);
+    if (!classCheck) {
+      res.status(403).json({ error: "Akses ditolak atau kelas tidak ditemukan." });
+      return;
+    }
+
+    const assignments = this.classRepo.getClassAssignments(classId);
+    res.json({ assignments });
+  };
+
+  createAssignment = (req: AuthRequest, res: Response): void => {
+    const lecturerId = req.user!.id;
+    const classId = Number(req.params.id);
+    const body = req.body as CreateAssignmentDto;
+
+    if (isNaN(classId)) {
+      res.status(400).json({ error: "ID Kelas tidak valid." });
+      return;
+    }
+
+    const classCheck = this.classRepo.findByIdAndLecturerId(classId, lecturerId);
+    if (!classCheck) {
+      res.status(403).json({ error: "Akses ditolak atau kelas tidak ditemukan." });
+      return;
+    }
+
+    const assignment = this.classRepo.createAssignment(classId, body);
+
+    realtimeService.emitToClassStudents(classId, "assignment_created", {
+      assignmentId: assignment.id,
+      title: assignment.title,
+      deadline: assignment.deadline,
+    });
+    realtimeService.notifyClassStudents(
+      classId,
+      "reminder",
+      `Tugas Baru ${classCheck.code}`,
+      `Dosen menambahkan tugas "${assignment.title}" pada ${classCheck.title}. Tenggat: ${assignment.deadline}.`
+    );
+
+    res.status(201).json({
+      message: "Tugas baru berhasil dibuat dan dikirim ke mahasiswa.",
+      assignment,
+    });
+  };
+
+  getAssignmentSubmissions = (req: AuthRequest, res: Response): void => {
+    const lecturerId = req.user!.id;
+    const classId = Number(req.params.id);
+    const assignmentId = Number(req.params.assignmentId);
+
+    if (isNaN(classId) || isNaN(assignmentId)) {
+      res.status(400).json({ error: "ID Kelas atau Tugas tidak valid." });
+      return;
+    }
+
+    const classCheck = this.classRepo.findByIdAndLecturerId(classId, lecturerId);
+    if (!classCheck) {
+      res.status(403).json({ error: "Akses ditolak atau kelas tidak ditemukan." });
+      return;
+    }
+
+    const assignment = this.classRepo.findAssignmentByIdAndClassId(assignmentId, classId);
+    if (!assignment) {
+      res.status(404).json({ error: "Tugas tidak ditemukan di kelas ini." });
+      return;
+    }
+
+    const submissions = this.classRepo.getAssignmentSubmissions(classId, assignmentId);
+    res.json({ assignment, submissions });
   };
 }
 

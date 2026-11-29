@@ -126,6 +126,20 @@ export function initDatabase(): void {
     console.error("Gagal memeriksa atau migrasi kolom attendances:", err.message);
   }
 
+  // Migration check: pastikan kolom duration_minutes, expires_at ada di tabel attendance_sessions
+  try {
+    const sessInfo = db.prepare("PRAGMA table_info(attendance_sessions)").all() as any[];
+    const sessCols = sessInfo.map((col: any) => col.name);
+    if (!sessCols.includes("duration_minutes")) {
+      db.exec("ALTER TABLE attendance_sessions ADD COLUMN duration_minutes INTEGER DEFAULT NULL;");
+    }
+    if (!sessCols.includes("expires_at")) {
+      db.exec("ALTER TABLE attendance_sessions ADD COLUMN expires_at DATETIME DEFAULT NULL;");
+    }
+  } catch (err: any) {
+    console.error("Gagal memeriksa atau migrasi kolom attendance_sessions:", err.message);
+  }
+
   try {
     const adminCount = (db.prepare("SELECT COUNT(id) as count FROM admins").get() as any)?.count || 0;
     if (adminCount === 0) {

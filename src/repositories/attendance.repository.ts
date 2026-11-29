@@ -13,10 +13,54 @@ export interface LecturerScheduleItem {
   is_session_open: boolean;
   active_pertemuan: number | null;
   present_count: number;
+  duration_minutes: number | null;
+  expires_at: string | null;
 }
 
 export class AttendanceRepository {
+  /**
+   * Tutup otomatis sesi presensi yang sudah melewati batas waktu expires_at.
+   */
+  closeExpiredSessions(): void {
+    try {
+      db.prepare(`
+        UPDATE attendance_sessions
+        SET is_open = 0, closed_at = COALESCE(closed_at, expires_at, CURRENT_TIMESTAMP)
+        WHERE is_open = 1
+          AND expires_at IS NOT NULL
+          AND julianday(expires_at) <= julianday('now')
+      `).run();
+    } catch {
+      // Abaikan jika kolom belum siap
+    }
+  }
+
+  private resolveExpiresAt(durationMinutes?: number | null, expiresAt?: string | null): {
+    durationMinutes: number | null;
+    expiresAt: string | null;
+  } {
+    if (expiresAt) {
+      const parsed = new Date(expiresAt);
+      if (!isNaN(parsed.getTime())) {
+        const diffMins = Math.max(1, Math.round((parsed.getTime() - Date.now()) / 60000));
+        return {
+          durationMinutes: durationMinutes ?? diffMins,
+          expiresAt: parsed.toISOString(),
+        };
+      }
+    }
+    if (durationMinutes && durationMinutes > 0) {
+      return {
+        durationMinutes,
+        expiresAt: new Date(Date.now() + durationMinutes * 60000).toISOString(),
+      };
+    }
+    return { durationMinutes: null, expiresAt: null };
+  }
+
   getLecturerSchedule(lecturerId: number): LecturerScheduleItem[] {
+    this.closeExpiredSessions();
+
     const classes = db.prepare(`
       SELECT c.id, c.code, c.title, c.sks, c.prodi, c.semester, c.room, c.schedule,
              COUNT(ce.id) as enrolled_count
@@ -29,11 +73,11 @@ export class AttendanceRepository {
 
     return classes.map((c) => {
       const openSession = db.prepare(`
-        SELECT pertemuan
+        SELECT pertemuan, duration_minutes, expires_at
         FROM attendance_sessions
         WHERE class_id = ? AND is_open = 1
         ORDER BY pertemuan DESC LIMIT 1
-      `).get(c.id) as { pertemuan: number } | undefined;
+      `).get(c.id) as { pertemuan: number; duration_minutes: number | null; expires_at: string | null } | undefined;
 
       const activePertemuan = openSession ? openSession.pertemuan : null;
 
@@ -60,11 +104,21 @@ export class AttendanceRepository {
         is_session_open: !!openSession,
         active_pertemuan: activePertemuan,
         present_count: presentCount,
+        duration_minutes: openSession?.duration_minutes ?? null,
+        expires_at: openSession?.expires_at ?? null,
       };
     });
   }
 
-  toggleSession(classId: number, pertemuan: number, isOpen: boolean) {
+  toggleSession(
+    classId: number,
+    pertemuan: number,
+    isOpen: boolean,
+    durationMinutes?: number | null,
+    expiresAt?: string | null
+  ) {
+    this.closeExpiredSessions();
+
     if (isOpen) {
       // Tutup sesi lain yang mungkin masih terbuka pada kelas yang sama
       db.prepare(`
@@ -73,6 +127,10 @@ export class AttendanceRepository {
         WHERE class_id = ? AND pertemuan != ? AND is_open = 1
       `).run(classId, pertemuan);
     }
+
+    const timing = isOpen
+      ? this.resolveExpiresAt(durationMinutes, expiresAt)
+      : { durationMinutes: null, expiresAt: null };
 
     const existing = db.prepare(`
       SELECT id FROM attendance_sessions
@@ -83,37 +141,108 @@ export class AttendanceRepository {
       if (isOpen) {
         db.prepare(`
           UPDATE attendance_sessions
-          SET is_open = 1, opened_at = CURRENT_TIMESTAMP, closed_at = NULL, date = DATE('now')
+          SET is_open = 1, opened_at = ?, closed_at = NULL, duration_minutes = ?, expires_at = ?, date = DATE('now')
           WHERE id = ?
-        `).run(existing.id);
+        `).run(new Date().toISOString(), timing.durationMinutes, timing.expiresAt, existing.id);
       } else {
         db.prepare(`
           UPDATE attendance_sessions
-          SET is_open = 0, closed_at = CURRENT_TIMESTAMP
+          SET is_open = 0, closed_at = ?, expires_at = NULL
           WHERE id = ?
-        `).run(existing.id);
+        `).run(new Date().toISOString(), existing.id);
       }
     } else {
       db.prepare(`
-        INSERT INTO attendance_sessions (class_id, pertemuan, is_open, opened_at, closed_at, date)
-        VALUES (?, ?, ?, ?, ?, DATE('now'))
+        INSERT INTO attendance_sessions (class_id, pertemuan, is_open, opened_at, closed_at, duration_minutes, expires_at, date)
+        VALUES (?, ?, ?, ?, ?, ?, ?, DATE('now'))
       `).run(
         classId,
         pertemuan,
         isOpen ? 1 : 0,
         isOpen ? new Date().toISOString() : null,
-        isOpen ? null : new Date().toISOString()
+        isOpen ? null : new Date().toISOString(),
+        timing.durationMinutes,
+        timing.expiresAt
       );
     }
 
     return db.prepare(`
-      SELECT id, class_id, pertemuan, is_open, opened_at, closed_at, date
+      SELECT id, class_id, pertemuan, is_open, opened_at, closed_at, duration_minutes, expires_at, date
+      FROM attendance_sessions
+      WHERE class_id = ? AND pertemuan = ?
+    `).get(classId, pertemuan) as any;
+  }
+
+  updateSessionTimer(
+    classId: number,
+    pertemuan: number,
+    durationMinutes?: number | null,
+    expiresAt?: string | null,
+    isOpen?: boolean
+  ) {
+    this.closeExpiredSessions();
+
+    const timing = this.resolveExpiresAt(durationMinutes, expiresAt);
+    const existing = db.prepare(`
+      SELECT id, is_open FROM attendance_sessions
+      WHERE class_id = ? AND pertemuan = ?
+    `).get(classId, pertemuan) as { id: number; is_open: number } | undefined;
+
+    const shouldBeOpen = isOpen !== undefined ? isOpen : existing ? Boolean(existing.is_open) : true;
+
+    if (shouldBeOpen) {
+      db.prepare(`
+        UPDATE attendance_sessions
+        SET is_open = 0, closed_at = CURRENT_TIMESTAMP
+        WHERE class_id = ? AND pertemuan != ? AND is_open = 1
+      `).run(classId, pertemuan);
+    }
+
+    if (existing) {
+      db.prepare(`
+        UPDATE attendance_sessions
+        SET is_open = ?,
+            opened_at = CASE WHEN ? = 1 AND opened_at IS NULL THEN ? ELSE opened_at END,
+            closed_at = CASE WHEN ? = 1 THEN NULL ELSE COALESCE(closed_at, ?) END,
+            duration_minutes = ?,
+            expires_at = ?,
+            date = DATE('now')
+        WHERE id = ?
+      `).run(
+        shouldBeOpen ? 1 : 0,
+        shouldBeOpen ? 1 : 0,
+        new Date().toISOString(),
+        shouldBeOpen ? 1 : 0,
+        new Date().toISOString(),
+        timing.durationMinutes,
+        shouldBeOpen ? timing.expiresAt : null,
+        existing.id
+      );
+    } else {
+      db.prepare(`
+        INSERT INTO attendance_sessions (class_id, pertemuan, is_open, opened_at, closed_at, duration_minutes, expires_at, date)
+        VALUES (?, ?, ?, ?, ?, ?, ?, DATE('now'))
+      `).run(
+        classId,
+        pertemuan,
+        shouldBeOpen ? 1 : 0,
+        shouldBeOpen ? new Date().toISOString() : null,
+        shouldBeOpen ? null : new Date().toISOString(),
+        timing.durationMinutes,
+        shouldBeOpen ? timing.expiresAt : null
+      );
+    }
+
+    return db.prepare(`
+      SELECT id, class_id, pertemuan, is_open, opened_at, closed_at, duration_minutes, expires_at, date
       FROM attendance_sessions
       WHERE class_id = ? AND pertemuan = ?
     `).get(classId, pertemuan) as any;
   }
 
   getClassAttendanceDetail(classId: number, requestedPertemuan?: number) {
+    this.closeExpiredSessions();
+
     const classInfo = db.prepare(`
       SELECT c.id, c.code, c.title, c.sks, c.prodi, c.semester, c.room, c.schedule,
              COUNT(ce.id) as enrolled_count
@@ -149,7 +278,7 @@ export class AttendanceRepository {
     }
 
     const sessionRow = db.prepare(`
-      SELECT id, class_id, pertemuan, is_open, opened_at, closed_at, date
+      SELECT id, class_id, pertemuan, is_open, opened_at, closed_at, duration_minutes, expires_at, date
       FROM attendance_sessions
       WHERE class_id = ? AND pertemuan = ?
     `).get(classId, targetPertemuan) as any;
@@ -213,6 +342,8 @@ export class AttendanceRepository {
         is_open: sessionRow ? Boolean(sessionRow.is_open) : false,
         opened_at: sessionRow?.opened_at || null,
         closed_at: sessionRow?.closed_at || null,
+        duration_minutes: sessionRow?.duration_minutes ?? null,
+        expires_at: sessionRow?.expires_at ?? null,
         date: sessionRow?.date || new Date().toISOString().slice(0, 10),
       },
       stats,

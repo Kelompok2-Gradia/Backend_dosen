@@ -2,7 +2,7 @@ import { Response } from "express";
 import { AuthRequest } from "../middleware/auth.js";
 import { ClassRepository, classRepository } from "../repositories/class.repository.js";
 import { AttendanceRepository, attendanceRepository } from "../repositories/attendance.repository.js";
-import { CorrectAttendanceDto, ToggleSessionDto } from "../dto/attendance.dto.js";
+import { CorrectAttendanceDto, ToggleSessionDto, UpdateSessionTimerDto } from "../dto/attendance.dto.js";
 import { realtimeService } from "../services/realtime.service.js";
 
 export class AttendanceHandler {
@@ -19,7 +19,7 @@ export class AttendanceHandler {
 
   toggleSession = (req: AuthRequest, res: Response): void => {
     const lecturerId = req.user!.id;
-    const { classId, pertemuan, isOpen } = req.body as ToggleSessionDto;
+    const { classId, pertemuan, isOpen, durationMinutes, expiresAt } = req.body as ToggleSessionDto;
 
     const classCheck = this.classRepo.findByIdAndLecturerId(classId, lecturerId);
     if (!classCheck) {
@@ -27,27 +27,85 @@ export class AttendanceHandler {
       return;
     }
 
-    const session = this.attendanceRepo.toggleSession(classId, pertemuan, isOpen);
+    const session = this.attendanceRepo.toggleSession(classId, pertemuan, isOpen, durationMinutes, expiresAt);
     realtimeService.emitToClassStudents(classId, "attendance_updated", {
       pertemuan,
       isOpen,
+      expiresAt: session.expires_at ?? null,
     });
     realtimeService.emitToClassLecturer(classId, "attendance_updated", {
       pertemuan,
       isOpen,
+      expiresAt: session.expires_at ?? null,
     });
     if (isOpen) {
+      const deadlineText = session.expires_at
+        ? ` Batas waktu hingga ${new Date(session.expires_at).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" })} WIB.`
+        : "";
       realtimeService.notifyClassStudents(
         classId,
         "pengumuman",
         `Presensi ${classCheck.code} Dibuka`,
-        `Sesi presensi Pertemuan ${pertemuan} untuk ${classCheck.title} telah dibuka. Silakan lakukan presensi.`
+        `Sesi presensi Pertemuan ${pertemuan} untuk ${classCheck.title} telah dibuka.${deadlineText} Silakan lakukan presensi.`
       );
     }
     res.json({
       message: isOpen
         ? `Sesi presensi Pertemuan ${pertemuan} dibuka untuk mahasiswa.`
         : `Sesi presensi Pertemuan ${pertemuan} telah ditutup.`,
+      session: {
+        ...session,
+        is_open: Boolean(session.is_open),
+      },
+    });
+  };
+
+  updateSessionTimer = (req: AuthRequest, res: Response): void => {
+    const lecturerId = req.user!.id;
+    const { classId, pertemuan, durationMinutes, expiresAt, isOpen } = req.body as UpdateSessionTimerDto;
+
+    const classCheck = this.classRepo.findByIdAndLecturerId(classId, lecturerId);
+    if (!classCheck) {
+      res.status(403).json({ error: "Akses ditolak atau kelas tidak ditemukan." });
+      return;
+    }
+
+    const session = this.attendanceRepo.updateSessionTimer(
+      classId,
+      pertemuan,
+      durationMinutes,
+      expiresAt,
+      isOpen
+    );
+
+    realtimeService.emitToClassStudents(classId, "attendance_updated", {
+      pertemuan,
+      isOpen: Boolean(session.is_open),
+      expiresAt: session.expires_at ?? null,
+    });
+    realtimeService.emitToClassLecturer(classId, "attendance_updated", {
+      pertemuan,
+      isOpen: Boolean(session.is_open),
+      expiresAt: session.expires_at ?? null,
+    });
+
+    if (session.is_open && session.expires_at) {
+      const jamTutup = new Date(session.expires_at).toLocaleTimeString("id-ID", {
+        hour: "2-digit",
+        minute: "2-digit",
+      });
+      realtimeService.notifyClassStudents(
+        classId,
+        "pengumuman",
+        `Waktu Presensi ${classCheck.code} Diperbarui`,
+        `Sesi presensi Pertemuan ${pertemuan} (${classCheck.title}) aktif hingga ${jamTutup} WIB.`
+      );
+    }
+
+    res.json({
+      message: session.expires_at
+        ? `Waktu presensi Pertemuan ${pertemuan} diatur hingga ${new Date(session.expires_at).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" })} WIB.`
+        : `Batas waktu presensi Pertemuan ${pertemuan} diatur tanpa batas waktu.`,
       session: {
         ...session,
         is_open: Boolean(session.is_open),

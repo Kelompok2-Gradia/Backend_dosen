@@ -2,7 +2,7 @@ import { Router } from "express";
 import { attendanceHandler } from "../handlers/attendance.handler.js";
 import { authGuard } from "../middleware/auth.js";
 import { validateBody } from "../middleware/validate.js";
-import { correctAttendanceDto, toggleSessionDto } from "../dto/attendance.dto.js";
+import { correctAttendanceDto, toggleSessionDto, updateSessionTimerDto } from "../dto/attendance.dto.js";
 
 const router = Router();
 
@@ -11,6 +11,9 @@ router.get("/schedule", authGuard, attendanceHandler.getSchedule);
 
 // POST /api/attendances/sessions - Buka atau tutup sesi presensi mobile
 router.post("/sessions", authGuard, validateBody(toggleSessionDto), attendanceHandler.toggleSession);
+
+// PATCH /api/attendances/sessions/timer - Atur waktu/durasi sesi presensi
+router.patch("/sessions/timer", authGuard, validateBody(updateSessionTimerDto), attendanceHandler.updateSessionTimer);
 
 // GET /api/attendances/class/:classId - Detail daftar kehadiran mahasiswa per pertemuan
 router.get("/class/:classId", authGuard, attendanceHandler.getClassAttendance);

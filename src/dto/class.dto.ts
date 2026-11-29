@@ -71,6 +71,20 @@ export const enrollStudentDto = z.object({
   prodi: z.string().trim().optional(),
 });
 
+export const createAssignmentDto = z.object({
+  title: z
+    .string()
+    .trim()
+    .min(3, "Judul tugas minimal 3 karakter.")
+    .max(150, "Judul tugas maksimal 150 karakter."),
+  description: z.string().trim().max(2000).optional().default(""),
+  deadline: z
+    .string()
+    .trim()
+    .min(4, "Batas waktu (deadline) wajib diisi."),
+});
+
 export type CreateClassDto = z.infer<typeof createClassDto>;
 export type UpdateClassDto = z.infer<typeof updateClassDto>;
 export type EnrollStudentDto = z.infer<typeof enrollStudentDto>;
+export type CreateAssignmentDto = z.infer<typeof createAssignmentDto>;
