@@ -13,7 +13,85 @@ export interface GradeRecord {
   updated_at: string;
 }
 
+export interface QuestionGradeItem {
+  id?: number;
+  enrollment_id: number;
+  component: "tugas" | "uts" | "uas";
+  question_number: number;
+  question_title: string;
+  score: number;
+  max_score: number;
+  comment: string;
+}
+
+export type QuestionItemsByComponent = {
+  tugas: QuestionGradeItem[];
+  uts: QuestionGradeItem[];
+  uas: QuestionGradeItem[];
+};
+
 export class GradeRepository {
+  getQuestionItemsByClassId(classId: number): Map<number, QuestionItemsByComponent> {
+    const stmt = db.prepare(`
+      SELECT gqi.id, gqi.enrollment_id, gqi.component, gqi.question_number,
+             gqi.question_title, gqi.score, gqi.max_score, gqi.comment
+      FROM grade_question_items gqi
+      JOIN class_enrollments ce ON gqi.enrollment_id = ce.id
+      WHERE ce.class_id = ?
+      ORDER BY gqi.question_number ASC
+    `);
+    const rows = stmt.all(classId) as QuestionGradeItem[];
+    const map = new Map<number, QuestionItemsByComponent>();
+    for (const row of rows) {
+      if (!map.has(row.enrollment_id)) {
+        map.set(row.enrollment_id, { tugas: [], uts: [], uas: [] });
+      }
+      map.get(row.enrollment_id)![row.component].push(row);
+    }
+    return map;
+  }
+
+  replaceQuestionItems(
+    enrollmentId: number,
+    component: "tugas" | "uts" | "uas",
+    items: Array<{
+      question_number: number;
+      question_title: string;
+      score: number;
+      max_score: number;
+      comment?: string;
+    }>
+  ): void {
+    const deleteStmt = db.prepare(
+      "DELETE FROM grade_question_items WHERE enrollment_id = ? AND component = ?"
+    );
+    const insertStmt = db.prepare(`
+      INSERT INTO grade_question_items
+        (enrollment_id, component, question_number, question_title, score, max_score, comment, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+    `);
+
+    db.exec("BEGIN;");
+    try {
+      deleteStmt.run(enrollmentId, component);
+      for (const item of items) {
+        insertStmt.run(
+          enrollmentId,
+          component,
+          item.question_number,
+          item.question_title,
+          item.score,
+          item.max_score,
+          item.comment ?? ""
+        );
+      }
+      db.exec("COMMIT;");
+    } catch (err) {
+      db.exec("ROLLBACK;");
+      throw err;
+    }
+  }
+
   findByClassId(classId: number): any[] {
     const stmt = db.prepare(`
       SELECT ce.id as enrollment_id, s.id as student_id, s.nim, s.name, s.prodi,
@@ -24,7 +102,12 @@ export class GradeRepository {
       WHERE ce.class_id = ?
       ORDER BY s.nim ASC
     `);
-    return stmt.all(classId);
+    const rows = stmt.all(classId) as any[];
+    const qMap = this.getQuestionItemsByClassId(classId);
+    return rows.map((row) => ({
+      ...row,
+      question_items: qMap.get(row.enrollment_id) ?? { tugas: [], uts: [], uas: [] },
+    }));
   }
 
   findByEnrollmentId(enrollmentId: number): GradeRecord | null {

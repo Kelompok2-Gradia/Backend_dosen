@@ -3,7 +3,7 @@ import { GradeRepository, gradeRepository } from "../repositories/grade.reposito
 import { ClassRepository, classRepository } from "../repositories/class.repository.js";
 import { StudentRepository, studentRepository } from "../repositories/student.repository.js";
 import { AuthRequest } from "../middleware/auth.js";
-import { BatchUpdateGradesDto } from "../dto/grade.dto.js";
+import { BatchUpdateGradesDto, UpdateQuestionItemsDto } from "../dto/grade.dto.js";
 import { realtimeService } from "../services/realtime.service.js";
 
 export function calculateScore(
@@ -175,6 +175,75 @@ export class GradeHandler {
       message: "Status pengajuan koreksi nilai berhasil diperbarui.",
       appeal: updated,
     });
+  };
+
+  updateQuestionItems = (req: AuthRequest, res: Response): void => {
+    const lecturerId = req.user!.id;
+    const classId = Number(req.params.classId);
+    const { enrollmentId, component, items, syncComponentScore } = req.body as UpdateQuestionItemsDto;
+
+    const classData = this.classRepo.findByIdAndLecturerId(classId, lecturerId);
+    if (!classData) {
+      res.status(403).json({ error: "Akses ditolak atau kelas tidak ditemukan." });
+      return;
+    }
+
+    const classGrades = this.gradeRepo.findByClassId(classId);
+    const matchedStudent = classGrades.find((g) => Number(g.enrollment_id) === enrollmentId);
+    if (!matchedStudent) {
+      res.status(404).json({ error: "Mahasiswa tidak terdaftar di kelas ini." });
+      return;
+    }
+
+    try {
+      this.gradeRepo.replaceQuestionItems(enrollmentId, component, items);
+
+      let componentScore: number | null = matchedStudent[component] ?? null;
+      if (syncComponentScore && items.length > 0) {
+        const totalScore = items.reduce((sum, item) => sum + Number(item.score), 0);
+        const totalMax = items.reduce((sum, item) => sum + Number(item.max_score), 0);
+        componentScore =
+          totalMax > 0
+            ? Math.min(100, Math.round((totalScore / totalMax) * 1000) / 10)
+            : 0;
+
+        const existing = this.gradeRepo.findByEnrollmentId(enrollmentId);
+        const tugas = component === "tugas" ? componentScore : (existing?.tugas ?? null);
+        const uts = component === "uts" ? componentScore : (existing?.uts ?? null);
+        const uas = component === "uas" ? componentScore : (existing?.uas ?? null);
+
+        const weightsDec = {
+          tugas: classData.weight_tugas != null ? classData.weight_tugas : 0.25,
+          uts: classData.weight_uts != null ? classData.weight_uts : 0.35,
+          uas: classData.weight_uas != null ? classData.weight_uas : 0.40,
+        };
+        const { finalScore, letterGrade, status } = calculateScore(tugas, uts, uas, weightsDec);
+
+        this.gradeRepo.upsert({
+          enrollmentId,
+          tugas,
+          uts,
+          uas,
+          finalScore,
+          letterGrade,
+          status,
+          aiFeedback: existing?.ai_feedback ?? null,
+        });
+      }
+
+      realtimeService.emitToClassStudents(classId, "grades_updated", {
+        title: classData.title,
+        code: classData.code,
+      });
+
+      res.json({
+        message: "Rincian nilai per soal berhasil disimpan.",
+        componentScore,
+        items,
+      });
+    } catch (err: any) {
+      res.status(500).json({ error: "Gagal menyimpan rincian soal: " + err.message });
+    }
   };
 }
 

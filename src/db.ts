@@ -140,6 +140,26 @@ export function initDatabase(): void {
     console.error("Gagal memeriksa atau migrasi kolom attendance_sessions:", err.message);
   }
 
+  // Migration check: pastikan tabel grade_question_items ada untuk rincian nilai per soal
+  try {
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS grade_question_items (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        enrollment_id INTEGER NOT NULL REFERENCES class_enrollments(id) ON DELETE CASCADE,
+        component TEXT NOT NULL CHECK(component IN ('tugas', 'uts', 'uas')),
+        question_number INTEGER NOT NULL,
+        question_title TEXT NOT NULL,
+        score REAL NOT NULL DEFAULT 0,
+        max_score REAL NOT NULL DEFAULT 100,
+        comment TEXT DEFAULT '',
+        updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE(enrollment_id, component, question_number)
+      );
+    `);
+  } catch (err: any) {
+    console.error("Gagal memeriksa atau membuat tabel grade_question_items:", err.message);
+  }
+
   try {
     const adminCount = (db.prepare("SELECT COUNT(id) as count FROM admins").get() as any)?.count || 0;
     if (adminCount === 0) {

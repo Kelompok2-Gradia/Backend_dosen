@@ -41,8 +41,27 @@ export const importGradesDto = z.object({
   rows: z.array(importGradeRowDto).min(1, "Data import Excel tidak boleh kosong."),
 });
 
+export const questionGradeItemDto = z.object({
+  question_number: z.coerce.number().int().positive(),
+  question_title: z.string().trim().min(1, "Judul atau nomor soal wajib diisi."),
+  score: z.coerce.number().min(0),
+  max_score: z.coerce.number().positive("Skor maksimal harus lebih dari 0."),
+  comment: z.string().optional().default(""),
+}).refine(data => data.score <= data.max_score, {
+  message: "Nilai soal tidak boleh melebihi skor maksimal.",
+});
+
+export const updateQuestionItemsDto = z.object({
+  enrollmentId: z.coerce.number().int().positive(),
+  component: z.enum(["tugas", "uts", "uas"]),
+  items: z.array(questionGradeItemDto),
+  syncComponentScore: z.boolean().optional().default(true),
+});
+
 export type GradeItemDto = z.infer<typeof gradeItemDto>;
 export type BatchUpdateGradesDto = z.infer<typeof batchUpdateGradesDto>;
 export type ImportGradeRowDto = z.infer<typeof importGradeRowDto>;
 export type ImportGradesDto = z.infer<typeof importGradesDto>;
+export type QuestionGradeItemDto = z.infer<typeof questionGradeItemDto>;
+export type UpdateQuestionItemsDto = z.infer<typeof updateQuestionItemsDto>;
 

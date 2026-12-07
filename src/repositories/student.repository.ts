@@ -211,7 +211,7 @@ export class StudentRepository {
 
   getStudentCoursesWithGrades(studentId: number): any[] {
     const stmt = db.prepare(`
-      SELECT c.id as class_id, c.code, c.title, c.sks, c.prodi, c.semester, c.academic_year,
+      SELECT ce.id as enrollment_id, c.id as class_id, c.code, c.title, c.sks, c.prodi, c.semester, c.academic_year,
              c.schedule, c.room, l.name as lecturer_name, s.prodi as student_prodi,
              g.id as grade_id, g.tugas, g.uts, g.uas, g.final_score, g.letter_grade, g.status as grade_status, g.ai_feedback
       FROM class_enrollments ce
@@ -223,9 +223,35 @@ export class StudentRepository {
       ORDER BY c.semester ASC, c.code ASC
     `);
     const rows = stmt.all(studentId) as any[];
+    const questionRows = db
+      .prepare(`
+        SELECT gqi.id, gqi.enrollment_id, gqi.component, gqi.question_number,
+               gqi.question_title, gqi.score, gqi.max_score, gqi.comment
+        FROM grade_question_items gqi
+        JOIN class_enrollments ce ON gqi.enrollment_id = ce.id
+        WHERE ce.student_id = ?
+        ORDER BY gqi.question_number ASC
+      `)
+      .all(studentId) as any[];
+
+    const qMap = new Map<number, { tugas: any[]; uts: any[]; uas: any[] }>();
+    for (const q of questionRows) {
+      if (!qMap.has(q.enrollment_id)) {
+        qMap.set(q.enrollment_id, { tugas: [], uts: [], uas: [] });
+      }
+      const bucket = qMap.get(q.enrollment_id)!;
+      if (q.component === "tugas" || q.component === "uts" || q.component === "uas") {
+        const comp = q.component as "tugas" | "uts" | "uas";
+        bucket[comp].push(q);
+      }
+    }
+
     return rows
       .filter((r) => isSameProdi(r.prodi, r.student_prodi))
-      .map(({ student_prodi: _studentProdi, ...course }) => course);
+      .map(({ student_prodi: _studentProdi, ...course }) => ({
+        ...course,
+        question_items: qMap.get(course.enrollment_id) ?? { tugas: [], uts: [], uas: [] },
+      }));
   }
 
   getStudentDashboardStats(studentId: number) {
