@@ -21,15 +21,15 @@ export class AttendanceRepository {
   /**
    * Tutup otomatis sesi presensi yang sudah melewati batas waktu expires_at.
    */
-  closeExpiredSessions(): void {
+  async closeExpiredSessions(): Promise<void> {
     try {
-      db.prepare(`
-        UPDATE attendance_sessions
-        SET is_open = 0, closed_at = COALESCE(closed_at, expires_at, CURRENT_TIMESTAMP)
-        WHERE is_open = 1
-          AND expires_at IS NOT NULL
-          AND julianday(expires_at) <= julianday('now')
-      `).run();
+      await db.execute(
+        `UPDATE attendance_sessions
+         SET is_open = 0, closed_at = COALESCE(closed_at, expires_at, CURRENT_TIMESTAMP)
+         WHERE is_open = 1
+           AND expires_at IS NOT NULL
+           AND expires_at <= NOW()`
+      );
     } catch {
       // Abaikan jika kolom belum siap
     }
@@ -37,7 +37,7 @@ export class AttendanceRepository {
 
   private resolveExpiresAt(durationMinutes?: number | null, expiresAt?: string | null): {
     durationMinutes: number | null;
-    expiresAt: string | null;
+    expiresAt: Date | null;
   } {
     if (expiresAt) {
       const parsed = new Date(expiresAt);
@@ -45,53 +45,61 @@ export class AttendanceRepository {
         const diffMins = Math.max(1, Math.round((parsed.getTime() - Date.now()) / 60000));
         return {
           durationMinutes: durationMinutes ?? diffMins,
-          expiresAt: parsed.toISOString(),
+          expiresAt: parsed,
         };
       }
     }
     if (durationMinutes && durationMinutes > 0) {
       return {
         durationMinutes,
-        expiresAt: new Date(Date.now() + durationMinutes * 60000).toISOString(),
+        expiresAt: new Date(Date.now() + durationMinutes * 60000),
       };
     }
     return { durationMinutes: null, expiresAt: null };
   }
 
-  getLecturerSchedule(lecturerId: number): LecturerScheduleItem[] {
-    this.closeExpiredSessions();
+  async getLecturerSchedule(lecturerId: number): Promise<LecturerScheduleItem[]> {
+    await this.closeExpiredSessions();
 
-    const classes = db.prepare(`
-      SELECT c.id, c.code, c.title, c.sks, c.prodi, c.semester, c.room, c.schedule,
-             COUNT(ce.id) as enrolled_count
-      FROM classes c
-      LEFT JOIN class_enrollments ce ON c.id = ce.class_id
-      WHERE c.lecturer_id = ?
-      GROUP BY c.id
-      ORDER BY c.id ASC
-    `).all(lecturerId) as any[];
+    const classes = await db.query<any>(
+      `SELECT c.id, c.code, c.title, c.sks, c.prodi, c.semester, c.room, c.schedule,
+              COUNT(ce.id) as enrolled_count
+       FROM classes c
+       LEFT JOIN class_enrollments ce ON c.id = ce.class_id
+       WHERE c.lecturer_id = ?
+       GROUP BY c.id
+       ORDER BY c.id ASC`,
+      [lecturerId]
+    );
 
-    return classes.map((c) => {
-      const openSession = db.prepare(`
-        SELECT pertemuan, duration_minutes, expires_at
-        FROM attendance_sessions
-        WHERE class_id = ? AND is_open = 1
-        ORDER BY pertemuan DESC LIMIT 1
-      `).get(c.id) as { pertemuan: number; duration_minutes: number | null; expires_at: string | null } | undefined;
+    const results: LecturerScheduleItem[] = [];
+    for (const c of classes) {
+      const openSession = await db.queryOne<{
+        pertemuan: number;
+        duration_minutes: number | null;
+        expires_at: string | null;
+      }>(
+        `SELECT pertemuan, duration_minutes, expires_at
+         FROM attendance_sessions
+         WHERE class_id = ? AND is_open = 1
+         ORDER BY pertemuan DESC LIMIT 1`,
+        [c.id]
+      );
 
       const activePertemuan = openSession ? openSession.pertemuan : null;
 
       let presentCount = 0;
       if (activePertemuan !== null) {
-        const countRow = db.prepare(`
-          SELECT COUNT(id) as cnt
-          FROM attendances
-          WHERE class_id = ? AND pertemuan = ? AND status = 'hadir'
-        `).get(c.id, activePertemuan) as { cnt: number } | undefined;
+        const countRow = await db.queryOne<{ cnt: number }>(
+          `SELECT COUNT(id) as cnt
+           FROM attendances
+           WHERE class_id = ? AND pertemuan = ? AND status = 'hadir'`,
+          [c.id, activePertemuan]
+        );
         presentCount = countRow?.cnt || 0;
       }
 
-      return {
+      results.push({
         id: c.id,
         code: c.code,
         title: c.title,
@@ -106,208 +114,225 @@ export class AttendanceRepository {
         present_count: presentCount,
         duration_minutes: openSession?.duration_minutes ?? null,
         expires_at: openSession?.expires_at ?? null,
-      };
-    });
+      });
+    }
+    return results;
   }
 
-  toggleSession(
+  async toggleSession(
     classId: number,
     pertemuan: number,
     isOpen: boolean,
     durationMinutes?: number | null,
     expiresAt?: string | null
-  ) {
-    this.closeExpiredSessions();
+  ): Promise<any> {
+    await this.closeExpiredSessions();
 
     if (isOpen) {
-      // Tutup sesi lain yang mungkin masih terbuka pada kelas yang sama
-      db.prepare(`
-        UPDATE attendance_sessions
-        SET is_open = 0, closed_at = CURRENT_TIMESTAMP
-        WHERE class_id = ? AND pertemuan != ? AND is_open = 1
-      `).run(classId, pertemuan);
+      await db.execute(
+        `UPDATE attendance_sessions
+         SET is_open = 0, closed_at = CURRENT_TIMESTAMP
+         WHERE class_id = ? AND pertemuan != ? AND is_open = 1`,
+        [classId, pertemuan]
+      );
     }
 
     const timing = isOpen
       ? this.resolveExpiresAt(durationMinutes, expiresAt)
       : { durationMinutes: null, expiresAt: null };
 
-    const existing = db.prepare(`
-      SELECT id FROM attendance_sessions
-      WHERE class_id = ? AND pertemuan = ?
-    `).get(classId, pertemuan) as { id: number } | undefined;
+    const existing = await db.queryOne<{ id: number }>(
+      `SELECT id FROM attendance_sessions
+       WHERE class_id = ? AND pertemuan = ?`,
+      [classId, pertemuan]
+    );
 
+    const now = new Date();
     if (existing) {
       if (isOpen) {
-        db.prepare(`
-          UPDATE attendance_sessions
-          SET is_open = 1, opened_at = ?, closed_at = NULL, duration_minutes = ?, expires_at = ?, date = DATE('now')
-          WHERE id = ?
-        `).run(new Date().toISOString(), timing.durationMinutes, timing.expiresAt, existing.id);
+        await db.execute(
+          `UPDATE attendance_sessions
+           SET is_open = 1, opened_at = ?, closed_at = NULL, duration_minutes = ?, expires_at = ?, date = CURDATE()
+           WHERE id = ?`,
+          [now, timing.durationMinutes, timing.expiresAt, existing.id]
+        );
       } else {
-        db.prepare(`
-          UPDATE attendance_sessions
-          SET is_open = 0, closed_at = ?, expires_at = NULL
-          WHERE id = ?
-        `).run(new Date().toISOString(), existing.id);
+        await db.execute(
+          `UPDATE attendance_sessions
+           SET is_open = 0, closed_at = ?, expires_at = NULL
+           WHERE id = ?`,
+          [now, existing.id]
+        );
       }
     } else {
-      db.prepare(`
-        INSERT INTO attendance_sessions (class_id, pertemuan, is_open, opened_at, closed_at, duration_minutes, expires_at, date)
-        VALUES (?, ?, ?, ?, ?, ?, ?, DATE('now'))
-      `).run(
-        classId,
-        pertemuan,
-        isOpen ? 1 : 0,
-        isOpen ? new Date().toISOString() : null,
-        isOpen ? null : new Date().toISOString(),
-        timing.durationMinutes,
-        timing.expiresAt
+      await db.execute(
+        `INSERT INTO attendance_sessions (class_id, pertemuan, is_open, opened_at, closed_at, duration_minutes, expires_at, date)
+         VALUES (?, ?, ?, ?, ?, ?, ?, CURDATE())`,
+        [
+          classId,
+          pertemuan,
+          isOpen ? 1 : 0,
+          isOpen ? now : null,
+          isOpen ? null : now,
+          timing.durationMinutes,
+          timing.expiresAt,
+        ]
       );
     }
 
-    return db.prepare(`
-      SELECT id, class_id, pertemuan, is_open, opened_at, closed_at, duration_minutes, expires_at, date
-      FROM attendance_sessions
-      WHERE class_id = ? AND pertemuan = ?
-    `).get(classId, pertemuan) as any;
+    return db.queryOne(
+      `SELECT id, class_id, pertemuan, is_open, opened_at, closed_at, duration_minutes, expires_at, date
+       FROM attendance_sessions
+       WHERE class_id = ? AND pertemuan = ?`,
+      [classId, pertemuan]
+    );
   }
 
-  updateSessionTimer(
+  async updateSessionTimer(
     classId: number,
     pertemuan: number,
     durationMinutes?: number | null,
     expiresAt?: string | null,
     isOpen?: boolean
-  ) {
-    this.closeExpiredSessions();
+  ): Promise<any> {
+    await this.closeExpiredSessions();
 
     const timing = this.resolveExpiresAt(durationMinutes, expiresAt);
-    const existing = db.prepare(`
-      SELECT id, is_open FROM attendance_sessions
-      WHERE class_id = ? AND pertemuan = ?
-    `).get(classId, pertemuan) as { id: number; is_open: number } | undefined;
+    const existing = await db.queryOne<{ id: number; is_open: number }>(
+      `SELECT id, is_open FROM attendance_sessions
+       WHERE class_id = ? AND pertemuan = ?`,
+      [classId, pertemuan]
+    );
 
     const shouldBeOpen = isOpen !== undefined ? isOpen : existing ? Boolean(existing.is_open) : true;
 
     if (shouldBeOpen) {
-      db.prepare(`
-        UPDATE attendance_sessions
-        SET is_open = 0, closed_at = CURRENT_TIMESTAMP
-        WHERE class_id = ? AND pertemuan != ? AND is_open = 1
-      `).run(classId, pertemuan);
+      await db.execute(
+        `UPDATE attendance_sessions
+         SET is_open = 0, closed_at = CURRENT_TIMESTAMP
+         WHERE class_id = ? AND pertemuan != ? AND is_open = 1`,
+        [classId, pertemuan]
+      );
     }
 
+    const now = new Date();
     if (existing) {
-      db.prepare(`
-        UPDATE attendance_sessions
-        SET is_open = ?,
-            opened_at = CASE WHEN ? = 1 AND opened_at IS NULL THEN ? ELSE opened_at END,
-            closed_at = CASE WHEN ? = 1 THEN NULL ELSE COALESCE(closed_at, ?) END,
-            duration_minutes = ?,
-            expires_at = ?,
-            date = DATE('now')
-        WHERE id = ?
-      `).run(
-        shouldBeOpen ? 1 : 0,
-        shouldBeOpen ? 1 : 0,
-        new Date().toISOString(),
-        shouldBeOpen ? 1 : 0,
-        new Date().toISOString(),
-        timing.durationMinutes,
-        shouldBeOpen ? timing.expiresAt : null,
-        existing.id
+      await db.execute(
+        `UPDATE attendance_sessions
+         SET is_open = ?,
+             opened_at = CASE WHEN ? = 1 AND opened_at IS NULL THEN ? ELSE opened_at END,
+             closed_at = CASE WHEN ? = 1 THEN NULL ELSE COALESCE(closed_at, ?) END,
+             duration_minutes = ?,
+             expires_at = ?,
+             date = CURDATE()
+         WHERE id = ?`,
+        [
+          shouldBeOpen ? 1 : 0,
+          shouldBeOpen ? 1 : 0,
+          now,
+          shouldBeOpen ? 1 : 0,
+          now,
+          timing.durationMinutes,
+          shouldBeOpen ? timing.expiresAt : null,
+          existing.id,
+        ]
       );
     } else {
-      db.prepare(`
-        INSERT INTO attendance_sessions (class_id, pertemuan, is_open, opened_at, closed_at, duration_minutes, expires_at, date)
-        VALUES (?, ?, ?, ?, ?, ?, ?, DATE('now'))
-      `).run(
-        classId,
-        pertemuan,
-        shouldBeOpen ? 1 : 0,
-        shouldBeOpen ? new Date().toISOString() : null,
-        shouldBeOpen ? null : new Date().toISOString(),
-        timing.durationMinutes,
-        shouldBeOpen ? timing.expiresAt : null
+      await db.execute(
+        `INSERT INTO attendance_sessions (class_id, pertemuan, is_open, opened_at, closed_at, duration_minutes, expires_at, date)
+         VALUES (?, ?, ?, ?, ?, ?, ?, CURDATE())`,
+        [
+          classId,
+          pertemuan,
+          shouldBeOpen ? 1 : 0,
+          shouldBeOpen ? now : null,
+          shouldBeOpen ? null : now,
+          timing.durationMinutes,
+          shouldBeOpen ? timing.expiresAt : null,
+        ]
       );
     }
 
-    return db.prepare(`
-      SELECT id, class_id, pertemuan, is_open, opened_at, closed_at, duration_minutes, expires_at, date
-      FROM attendance_sessions
-      WHERE class_id = ? AND pertemuan = ?
-    `).get(classId, pertemuan) as any;
+    return db.queryOne(
+      `SELECT id, class_id, pertemuan, is_open, opened_at, closed_at, duration_minutes, expires_at, date
+       FROM attendance_sessions
+       WHERE class_id = ? AND pertemuan = ?`,
+      [classId, pertemuan]
+    );
   }
 
-  getClassAttendanceDetail(classId: number, requestedPertemuan?: number) {
-    this.closeExpiredSessions();
+  async getClassAttendanceDetail(classId: number, requestedPertemuan?: number) {
+    await this.closeExpiredSessions();
 
-    const classInfo = db.prepare(`
-      SELECT c.id, c.code, c.title, c.sks, c.prodi, c.semester, c.room, c.schedule,
-             COUNT(ce.id) as enrolled_count
-      FROM classes c
-      LEFT JOIN class_enrollments ce ON c.id = ce.class_id
-      WHERE c.id = ?
-      GROUP BY c.id
-    `).get(classId) as any;
+    const classInfo = await db.queryOne<any>(
+      `SELECT c.id, c.code, c.title, c.sks, c.prodi, c.semester, c.room, c.schedule,
+              COUNT(ce.id) as enrolled_count
+       FROM classes c
+       LEFT JOIN class_enrollments ce ON c.id = ce.class_id
+       WHERE c.id = ?
+       GROUP BY c.id`,
+      [classId]
+    );
 
     if (!classInfo) return null;
 
-    // Tentukan pertemuan aktif jika tidak diminta secara spesifik
     let targetPertemuan = requestedPertemuan;
     if (!targetPertemuan) {
-      const openSession = db.prepare(`
-        SELECT pertemuan FROM attendance_sessions
-        WHERE class_id = ? AND is_open = 1
-        ORDER BY pertemuan DESC LIMIT 1
-      `).get(classId) as { pertemuan: number } | undefined;
+      const openSession = await db.queryOne<{ pertemuan: number }>(
+        `SELECT pertemuan FROM attendance_sessions
+         WHERE class_id = ? AND is_open = 1
+         ORDER BY pertemuan DESC LIMIT 1`,
+        [classId]
+      );
 
       if (openSession) {
         targetPertemuan = openSession.pertemuan;
       } else {
-        const latestSession = db.prepare(`
-          SELECT MAX(pertemuan) as max_p FROM (
-            SELECT pertemuan FROM attendance_sessions WHERE class_id = ?
-            UNION ALL
-            SELECT pertemuan FROM attendances WHERE class_id = ?
-          )
-        `).get(classId, classId) as { max_p: number | null } | undefined;
+        const latestSession = await db.queryOne<{ max_p: number | null }>(
+          `SELECT MAX(pertemuan) as max_p FROM (
+             SELECT pertemuan FROM attendance_sessions WHERE class_id = ?
+             UNION ALL
+             SELECT pertemuan FROM attendances WHERE class_id = ?
+           ) AS sub`,
+          [classId, classId]
+        );
         targetPertemuan = latestSession?.max_p || 1;
       }
     }
 
-    const sessionRow = db.prepare(`
-      SELECT id, class_id, pertemuan, is_open, opened_at, closed_at, duration_minutes, expires_at, date
-      FROM attendance_sessions
-      WHERE class_id = ? AND pertemuan = ?
-    `).get(classId, targetPertemuan) as any;
+    const sessionRow = await db.queryOne<any>(
+      `SELECT id, class_id, pertemuan, is_open, opened_at, closed_at, duration_minutes, expires_at, date
+       FROM attendance_sessions
+       WHERE class_id = ? AND pertemuan = ?`,
+      [classId, targetPertemuan]
+    );
 
-    const students = db.prepare(`
-      SELECT
-        s.id as student_id,
-        s.nim,
-        s.name,
-        s.email,
-        s.prodi,
-        a.id as attendance_id,
-        a.status,
-        a.notes,
-        a.attachment_url,
-        a.alasan_koreksi,
-        a.audit_dosen,
-        a.date,
-        a.created_at,
-        a.updated_at
-      FROM class_enrollments ce
-      JOIN students s ON ce.student_id = s.id
-      LEFT JOIN attendances a
-        ON a.class_id = ce.class_id
-        AND a.student_id = ce.student_id
-        AND a.pertemuan = ?
-      WHERE ce.class_id = ?
-      ORDER BY s.nim ASC
-    `).all(targetPertemuan, classId) as any[];
+    const students = await db.query<any>(
+      `SELECT
+         s.id as student_id,
+         s.nim,
+         s.name,
+         s.email,
+         s.prodi,
+         a.id as attendance_id,
+         a.status,
+         a.notes,
+         a.attachment_url,
+         a.alasan_koreksi,
+         a.audit_dosen,
+         a.date,
+         a.created_at,
+         a.updated_at
+       FROM class_enrollments ce
+       JOIN students s ON ce.student_id = s.id
+       LEFT JOIN attendances a
+         ON a.class_id = ce.class_id
+         AND a.student_id = ce.student_id
+         AND a.pertemuan = ?
+       WHERE ce.class_id = ?
+       ORDER BY s.nim ASC`,
+      [targetPertemuan, classId]
+    );
 
     const normalizedStudents = students.map((row) => ({
       student_id: row.student_id,
@@ -351,42 +376,46 @@ export class AttendanceRepository {
     };
   }
 
-  correctStudentAttendance(
+  async correctStudentAttendance(
     classId: number,
     studentId: number,
     pertemuan: number,
     status: "hadir" | "izin" | "sakit" | "alpa",
     alasanKoreksi: string
-  ) {
-    const existing = db.prepare(`
-      SELECT id FROM attendances
-      WHERE class_id = ? AND student_id = ? AND pertemuan = ?
-    `).get(classId, studentId, pertemuan) as { id: number } | undefined;
+  ): Promise<any> {
+    const existing = await db.queryOne<{ id: number }>(
+      `SELECT id FROM attendances
+       WHERE class_id = ? AND student_id = ? AND pertemuan = ?`,
+      [classId, studentId, pertemuan]
+    );
 
     if (existing) {
-      db.prepare(`
-        UPDATE attendances
-        SET status = ?, alasan_koreksi = ?, audit_dosen = 1, updated_at = CURRENT_TIMESTAMP
-        WHERE id = ?
-      `).run(status, alasanKoreksi.trim(), existing.id);
+      await db.execute(
+        `UPDATE attendances
+         SET status = ?, alasan_koreksi = ?, audit_dosen = 1, updated_at = CURRENT_TIMESTAMP
+         WHERE id = ?`,
+        [status, alasanKoreksi.trim(), existing.id]
+      );
 
-      return db.prepare(`
-        SELECT id, class_id, student_id, pertemuan, status, notes, attachment_url, alasan_koreksi, audit_dosen, date, created_at, updated_at
-        FROM attendances WHERE id = ?
-      `).get(existing.id) as any;
+      return db.queryOne(
+        `SELECT id, class_id, student_id, pertemuan, status, notes, attachment_url, alasan_koreksi, audit_dosen, date, created_at, updated_at
+         FROM attendances WHERE id = ?`,
+        [existing.id]
+      );
     }
 
-    const info = db.prepare(`
-      INSERT INTO attendances (class_id, student_id, pertemuan, status, notes, alasan_koreksi, audit_dosen, date)
-      VALUES (?, ?, ?, ?, ?, ?, 1, DATE('now'))
-    `).run(classId, studentId, pertemuan, status, "Koreksi Dosen", alasanKoreksi.trim());
+    const info = await db.execute(
+      `INSERT INTO attendances (class_id, student_id, pertemuan, status, notes, alasan_koreksi, audit_dosen, date)
+       VALUES (?, ?, ?, ?, ?, ?, 1, CURDATE())`,
+      [classId, studentId, pertemuan, status, "Koreksi Dosen", alasanKoreksi.trim()]
+    );
 
-    return db.prepare(`
-      SELECT id, class_id, student_id, pertemuan, status, notes, attachment_url, alasan_koreksi, audit_dosen, date, created_at, updated_at
-      FROM attendances WHERE id = ?
-    `).get(Number(info.lastInsertRowid)) as any;
+    return db.queryOne(
+      `SELECT id, class_id, student_id, pertemuan, status, notes, attachment_url, alasan_koreksi, audit_dosen, date, created_at, updated_at
+       FROM attendances WHERE id = ?`,
+      [Number(info.insertId)]
+    );
   }
 }
 
 export const attendanceRepository = new AttendanceRepository();
-

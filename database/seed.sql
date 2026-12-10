@@ -5,7 +5,7 @@
 -- =====================================================================
 
 -- 1. SEED ADMIN DEFAULT (admin / adminpassword123)
-INSERT OR IGNORE INTO admins (username, email, password_hash, name, role)
+INSERT IGNORE INTO admins (username, email, password_hash, name, role)
 VALUES (
     'admin',
     'admin@gradia.ac.id',
@@ -15,7 +15,7 @@ VALUES (
 );
 
 -- 2. SEED DOSEN (LECTURERS) (password123)
-INSERT OR IGNORE INTO lecturers (nidn, email, password_hash, name, title_prefix, title_suffix, phone, office_room, consult_hours, status)
+INSERT IGNORE INTO lecturers (nidn, email, password_hash, name, title_prefix, title_suffix, phone, office_room, consult_hours, status)
 VALUES
 (
     '1234567890',
@@ -43,7 +43,7 @@ VALUES
 );
 
 -- 3. SEED MAHASISWA (STUDENTS) (password123) - 76 Mahasiswa Aktif
-INSERT OR IGNORE INTO students (nim, name, email, password_hash, prodi, status)
+INSERT IGNORE INTO students (nim, name, email, password_hash, prodi, status)
 VALUES
 ('251234567899', 'Sinta Permata', 'sinta@kampus.ac.id', '$2b$10$K2K8WxZHFbU04LaxiJPK4OvP.nXJqfst7X8OX5O6ERIUzDnqDQxuu', 'Teknik Informatika', 'Aktif'),
 ('22010101', 'Siti Rahma', 'siti.rahma@student.gradia.ac.id', '$2b$10$K2K8WxZHFbU04LaxiJPK4OvP.nXJqfst7X8OX5O6ERIUzDnqDQxuu', 'Teknik Informatika', 'Aktif'),
@@ -126,24 +126,24 @@ UPDATE students SET password_hash = '$2b$10$K2K8WxZHFbU04LaxiJPK4OvP.nXJqfst7X8O
 WHERE password_hash IS NULL OR password_hash = '';
 
 -- 4. SEED KELAS DENGAN FOREIGN KEY DOSEN
-INSERT OR IGNORE INTO classes (lecturer_id, code, title, sks, prodi, semester, academic_year, capacity, schedule, room)
+INSERT IGNORE INTO classes (lecturer_id, code, title, sks, prodi, semester, academic_year, capacity, schedule, room)
 SELECT id, 'IF2408', 'Algoritma & Pemrograman Terapan', 3, 'Teknik Informatika', 3, '2024/2025 Ganjil', 40, 'Senin, 08:00 - 10:30 WIB', 'Lab Komputer 2'
 FROM lecturers WHERE nidn = '1234567890'
 AND NOT EXISTS (SELECT 1 FROM classes WHERE code = 'IF2408');
 
-INSERT OR IGNORE INTO classes (lecturer_id, code, title, sks, prodi, semester, academic_year, capacity, schedule, room)
+INSERT IGNORE INTO classes (lecturer_id, code, title, sks, prodi, semester, academic_year, capacity, schedule, room)
 SELECT id, 'IF301', 'Struktur Data & Rekayasa Perangkat Lunak', 4, 'Teknik Informatika', 4, '2024/2025 Ganjil', 40, 'Rabu, 10:00 - 12:30 WIB', 'Ruang Teori 301'
 FROM lecturers WHERE nidn = '1234567890'
 AND NOT EXISTS (SELECT 1 FROM classes WHERE code = 'IF301');
 
-INSERT OR IGNORE INTO classes (lecturer_id, code, title, sks, prodi, semester, academic_year, capacity, schedule, room)
+INSERT IGNORE INTO classes (lecturer_id, code, title, sks, prodi, semester, academic_year, capacity, schedule, room)
 SELECT id, 'SI102', 'Basis Data Lanjut', 3, 'Sistem Informasi', 2, '2024/2025 Ganjil', 45, 'Kamis, 13:00 - 15:30 WIB', 'Lab Basis Data'
 FROM lecturers WHERE nidn = '0412068201'
 AND NOT EXISTS (SELECT 1 FROM classes WHERE code = 'SI102');
 
 -- 5. SEED ENROLLMENT MAHASISWA KE KELAS (MINIMAL 30 PER KELAS)
 -- Kelas IF2408 (35 Mahasiswa)
-INSERT OR IGNORE INTO class_enrollments (class_id, student_id)
+INSERT IGNORE INTO class_enrollments (class_id, student_id)
 SELECT c.id, s.id
 FROM classes c, students s
 WHERE c.code = 'IF2408' AND s.nim IN (
@@ -156,7 +156,7 @@ WHERE c.code = 'IF2408' AND s.nim IN (
 );
 
 -- Kelas IF301 (34 Mahasiswa)
-INSERT OR IGNORE INTO class_enrollments (class_id, student_id)
+INSERT IGNORE INTO class_enrollments (class_id, student_id)
 SELECT c.id, s.id
 FROM classes c, students s
 WHERE c.code = 'IF301' AND s.nim IN (
@@ -169,7 +169,7 @@ WHERE c.code = 'IF301' AND s.nim IN (
 );
 
 -- Kelas SI102 (36 Mahasiswa)
-INSERT OR IGNORE INTO class_enrollments (class_id, student_id)
+INSERT IGNORE INTO class_enrollments (class_id, student_id)
 SELECT c.id, s.id
 FROM classes c, students s
 WHERE c.code = 'SI102' AND s.nim IN (
@@ -183,7 +183,7 @@ WHERE c.code = 'SI102' AND s.nim IN (
 );
 
 -- 6. SEED NILAI & AI FEEDBACK UNTUK SELURUH MAHASISWA TERDAFTAR
-INSERT OR IGNORE INTO grades (enrollment_id, tugas, uts, uas, final_score, letter_grade, status, ai_feedback)
+INSERT IGNORE INTO grades (enrollment_id, tugas, uts, uas, final_score, letter_grade, status, ai_feedback)
 SELECT ce.id,
        CASE (ce.id % 5)
          WHEN 0 THEN 90.0

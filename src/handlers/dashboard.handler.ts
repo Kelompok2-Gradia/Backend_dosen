@@ -3,47 +3,56 @@ import { AuthRequest } from "../middleware/auth.js";
 import { db } from "../db.js";
 
 export class DashboardHandler {
-  getSummary = (req: AuthRequest, res: Response): void => {
+  getSummary = async (req: AuthRequest, res: Response): Promise<void> => {
     const lecturerId = req.user!.id;
 
-    // Total classes
-    const classesCount = (db.prepare("SELECT COUNT(id) as count FROM classes WHERE lecturer_id = ?").get(lecturerId) as any)?.count || 0;
+    const classesCount =
+      (await db.queryOne<{ count: number }>("SELECT COUNT(id) as count FROM classes WHERE lecturer_id = ?", [lecturerId]))?.count || 0;
 
-    // Total distinct students enrolled in lecturer's classes
-    const studentsCount = (db.prepare(`
-      SELECT COUNT(DISTINCT ce.student_id) as count
-      FROM class_enrollments ce
-      JOIN classes c ON ce.class_id = c.id
-      WHERE c.lecturer_id = ?
-    `).get(lecturerId) as any)?.count || 0;
+    const studentsCount =
+      (
+        await db.queryOne<{ count: number }>(
+          `SELECT COUNT(DISTINCT ce.student_id) as count
+           FROM class_enrollments ce
+           JOIN classes c ON ce.class_id = c.id
+           WHERE c.lecturer_id = ?`,
+          [lecturerId]
+        )
+      )?.count || 0;
 
-    // Pending grading count (classes with at least one grade status != 'Tersimpan')
-    const pendingCount = (db.prepare(`
-      SELECT COUNT(DISTINCT c.id) as count
-      FROM classes c
-      JOIN class_enrollments ce ON c.id = ce.class_id
-      LEFT JOIN grades g ON ce.id = g.enrollment_id
-      WHERE c.lecturer_id = ? AND (g.status IS NULL OR g.status != 'Tersimpan')
-    `).get(lecturerId) as any)?.count || 0;
+    const pendingCount =
+      (
+        await db.queryOne<{ count: number }>(
+          `SELECT COUNT(DISTINCT c.id) as count
+           FROM classes c
+           JOIN class_enrollments ce ON c.id = ce.class_id
+           LEFT JOIN grades g ON ce.id = g.enrollment_id
+           WHERE c.lecturer_id = ? AND (g.status IS NULL OR g.status != 'Tersimpan')`,
+          [lecturerId]
+        )
+      )?.count || 0;
 
-    // AI Reports count
-    const aiReportsCount = (db.prepare(`
-      SELECT COUNT(g.id) as count
-      FROM grades g
-      JOIN class_enrollments ce ON g.enrollment_id = ce.id
-      JOIN classes c ON ce.class_id = c.id
-      WHERE c.lecturer_id = ? AND g.ai_feedback IS NOT NULL
-    `).get(lecturerId) as any)?.count || 0;
+    const aiReportsCount =
+      (
+        await db.queryOne<{ count: number }>(
+          `SELECT COUNT(g.id) as count
+           FROM grades g
+           JOIN class_enrollments ce ON g.enrollment_id = ce.id
+           JOIN classes c ON ce.class_id = c.id
+           WHERE c.lecturer_id = ? AND g.ai_feedback IS NOT NULL`,
+          [lecturerId]
+        )
+      )?.count || 0;
 
-    // Classes list with progress
-    const classes = db.prepare(`
-      SELECT c.id, c.code, c.title, c.sks, c.prodi, c.semester, c.academic_year, c.capacity, c.schedule, c.room,
-             COUNT(ce.id) as enrolled_count
-      FROM classes c
-      LEFT JOIN class_enrollments ce ON c.id = ce.class_id
-      WHERE c.lecturer_id = ?
-      GROUP BY c.id
-    `).all(lecturerId) as any[];
+    const classes = await db.query<any>(
+      `SELECT c.id, c.code, c.title, c.sks, c.prodi, c.semester, c.academic_year, c.capacity, c.schedule, c.room,
+              COUNT(ce.id) as enrolled_count
+       FROM classes c
+       LEFT JOIN class_enrollments ce ON c.id = ce.class_id
+       WHERE c.lecturer_id = ?
+       GROUP BY c.id`,
+      [lecturerId]
+    );
 
     res.json({
       stats: {
@@ -59,4 +68,3 @@ export class DashboardHandler {
 }
 
 export const dashboardHandler = new DashboardHandler();
-

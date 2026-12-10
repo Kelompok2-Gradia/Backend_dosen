@@ -63,9 +63,12 @@ export class PasswordResetService {
     const tokenHash = this.hashToken(rawToken);
     const expiresAt = new Date(
       Date.now() + RESET_TOKEN_TTL_MINUTES * 60 * 1000
-    ).toISOString();
+    )
+      .toISOString()
+      .slice(0, 19)
+      .replace("T", " ");
 
-    const tokenId = this.resetRepo.createToken({
+    const tokenId = await this.resetRepo.createToken({
       lecturerId: lecturer.id,
       tokenHash,
       expiresAt,
@@ -86,7 +89,7 @@ export class PasswordResetService {
         expiresMinutes: RESET_TOKEN_TTL_MINUTES,
       });
     } catch (err: any) {
-      this.resetRepo.deleteById(tokenId);
+      await this.resetRepo.deleteById(tokenId);
       throw new PasswordResetError(
         503,
         err?.message || "Gagal mengirim email tautan reset kata sandi."
@@ -96,21 +99,21 @@ export class PasswordResetService {
     return { email: lecturer.email.trim() };
   }
 
-  verifyToken(rawToken: string): boolean {
+  async verifyToken(rawToken: string): Promise<boolean> {
     const trimmed = rawToken.trim();
     if (!trimmed) return false;
     const tokenHash = this.hashToken(trimmed);
-    return Boolean(this.resetRepo.findValidByTokenHash(tokenHash));
+    return Boolean(await this.resetRepo.findValidByTokenHash(tokenHash));
   }
 
-  completeReset(rawToken: string, newPassword: string): void {
+  async completeReset(rawToken: string, newPassword: string): Promise<void> {
     const trimmed = rawToken.trim();
     if (!trimmed) {
       throw new PasswordResetError(400, "Token reset tidak valid.");
     }
 
     const tokenHash = this.hashToken(trimmed);
-    const record = this.resetRepo.findValidByTokenHash(tokenHash);
+    const record = await this.resetRepo.findValidByTokenHash(tokenHash);
     if (!record) {
       throw new PasswordResetError(
         400,
@@ -120,7 +123,7 @@ export class PasswordResetService {
 
     const passwordHash = bcrypt.hashSync(newPassword, 10);
     try {
-      this.resetRepo.markUsedAndUpdateLecturerPassword(
+      await this.resetRepo.markUsedAndUpdateLecturerPassword(
         record.id,
         record.lecturer_id,
         passwordHash

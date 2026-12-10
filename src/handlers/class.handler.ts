@@ -13,17 +13,17 @@ export class ClassHandler {
     private gradeRepo: GradeRepository = gradeRepository
   ) {}
 
-  getClasses = (req: AuthRequest, res: Response): void => {
+  getClasses = async (req: AuthRequest, res: Response): Promise<void> => {
     const lecturerId = req.user!.id;
-    const classes = this.classRepo.findAllByLecturerId(lecturerId);
+    const classes = await this.classRepo.findAllByLecturerId(lecturerId);
     res.json({ classes });
   };
 
-  createClass = (req: AuthRequest, res: Response): void => {
+  createClass = async (req: AuthRequest, res: Response): Promise<void> => {
     const lecturerId = req.user!.id;
     const data = req.body as CreateClassDto;
 
-    const classId = this.classRepo.create({
+    const classId = await this.classRepo.create({
       lecturerId,
       code: data.code,
       title: data.title,
@@ -41,32 +41,32 @@ export class ClassHandler {
     });
   };
 
-  getClassDetail = (req: AuthRequest, res: Response): void => {
+  getClassDetail = async (req: AuthRequest, res: Response): Promise<void> => {
     const lecturerId = req.user!.id;
     const classId = Number(req.params.id);
 
-    const classData = this.classRepo.findByIdAndLecturerId(classId, lecturerId);
+    const classData = await this.classRepo.findByIdAndLecturerId(classId, lecturerId);
     if (!classData) {
       res.status(404).json({ error: "Kelas tidak ditemukan atau Anda tidak memiliki akses." });
       return;
     }
 
-    const students = this.studentRepo.findEnrolledByClassId(classId);
+    const students = await this.studentRepo.findEnrolledByClassId(classId);
     res.json({ class: classData, students });
   };
 
-  enrollStudent = (req: AuthRequest, res: Response): void => {
+  enrollStudent = async (req: AuthRequest, res: Response): Promise<void> => {
     const lecturerId = req.user!.id;
     const classId = Number(req.params.id);
     const { nim, name, email, prodi } = req.body as EnrollStudentDto;
 
-    const classCheck = this.classRepo.findByIdAndLecturerId(classId, lecturerId);
+    const classCheck = await this.classRepo.findByIdAndLecturerId(classId, lecturerId);
     if (!classCheck) {
       res.status(403).json({ error: "Akses ditolak atau kelas tidak ditemukan." });
       return;
     }
 
-    const studentId = this.studentRepo.upsert({
+    const studentId = await this.studentRepo.upsert({
       nim,
       name,
       email: email || `${nim}@student.kampus.ac.id`,
@@ -74,14 +74,14 @@ export class ClassHandler {
       status: "Aktif",
     });
 
-    const existingEnrollment = this.studentRepo.findEnrollment(classId, studentId);
+    const existingEnrollment = await this.studentRepo.findEnrollment(classId, studentId);
     if (existingEnrollment) {
       res.status(400).json({ error: "Mahasiswa ini sudah terdaftar di kelas." });
       return;
     }
 
-    const enrollmentId = this.studentRepo.enrollStudent(classId, studentId);
-    this.gradeRepo.initEmptyGrade(enrollmentId);
+    const enrollmentId = await this.studentRepo.enrollStudent(classId, studentId);
+    await this.gradeRepo.initEmptyGrade(enrollmentId);
 
     res.status(201).json({
       message: "Mahasiswa berhasil ditambahkan ke kelas.",
@@ -89,50 +89,50 @@ export class ClassHandler {
     });
   };
 
-  updateClass = (req: AuthRequest, res: Response): void => {
+  updateClass = async (req: AuthRequest, res: Response): Promise<void> => {
     const lecturerId = req.user!.id;
     const classId = Number(req.params.id);
 
-    const isOwner = this.classRepo.findByIdAndLecturerId(classId, lecturerId);
+    const isOwner = await this.classRepo.findByIdAndLecturerId(classId, lecturerId);
     if (!isOwner) {
       res.status(403).json({ error: "Akses ditolak atau kelas tidak ditemukan." });
       return;
     }
 
-    this.classRepo.update(classId, lecturerId, req.body as UpdateClassDto);
+    await this.classRepo.update(classId, lecturerId, req.body as UpdateClassDto);
     res.json({ message: "Detail kelas berhasil diperbarui." });
   };
 
-  deleteClass = (req: AuthRequest, res: Response): void => {
+  deleteClass = async (req: AuthRequest, res: Response): Promise<void> => {
     const lecturerId = req.user!.id;
     const classId = Number(req.params.id);
 
-    const isOwner = this.classRepo.findByIdAndLecturerId(classId, lecturerId);
+    const isOwner = await this.classRepo.findByIdAndLecturerId(classId, lecturerId);
     if (!isOwner) {
       res.status(403).json({ error: "Akses ditolak atau kelas tidak ditemukan." });
       return;
     }
 
-    this.classRepo.delete(classId, lecturerId);
+    await this.classRepo.delete(classId, lecturerId);
     res.json({ message: "Kelas berhasil dihapus." });
   };
 
-  unenrollStudent = (req: AuthRequest, res: Response): void => {
+  unenrollStudent = async (req: AuthRequest, res: Response): Promise<void> => {
     const lecturerId = req.user!.id;
     const classId = Number(req.params.classId);
     const studentId = Number(req.params.studentId);
 
-    const isOwner = this.classRepo.findByIdAndLecturerId(classId, lecturerId);
+    const isOwner = await this.classRepo.findByIdAndLecturerId(classId, lecturerId);
     if (!isOwner) {
       res.status(403).json({ error: "Akses ditolak." });
       return;
     }
 
-    this.studentRepo.unenrollStudent(classId, studentId);
+    await this.studentRepo.unenrollStudent(classId, studentId);
     res.json({ message: "Mahasiswa berhasil dikeluarkan dari kelas." });
   };
 
-  getClassAssignments = (req: AuthRequest, res: Response): void => {
+  getClassAssignments = async (req: AuthRequest, res: Response): Promise<void> => {
     const lecturerId = req.user!.id;
     const classId = Number(req.params.id);
 
@@ -141,17 +141,17 @@ export class ClassHandler {
       return;
     }
 
-    const classCheck = this.classRepo.findByIdAndLecturerId(classId, lecturerId);
+    const classCheck = await this.classRepo.findByIdAndLecturerId(classId, lecturerId);
     if (!classCheck) {
       res.status(403).json({ error: "Akses ditolak atau kelas tidak ditemukan." });
       return;
     }
 
-    const assignments = this.classRepo.getClassAssignments(classId);
+    const assignments = await this.classRepo.getClassAssignments(classId);
     res.json({ assignments });
   };
 
-  createAssignment = (req: AuthRequest, res: Response): void => {
+  createAssignment = async (req: AuthRequest, res: Response): Promise<void> => {
     const lecturerId = req.user!.id;
     const classId = Number(req.params.id);
     const body = req.body as CreateAssignmentDto;
@@ -161,13 +161,13 @@ export class ClassHandler {
       return;
     }
 
-    const classCheck = this.classRepo.findByIdAndLecturerId(classId, lecturerId);
+    const classCheck = await this.classRepo.findByIdAndLecturerId(classId, lecturerId);
     if (!classCheck) {
       res.status(403).json({ error: "Akses ditolak atau kelas tidak ditemukan." });
       return;
     }
 
-    const assignment = this.classRepo.createAssignment(classId, body);
+    const assignment = await this.classRepo.createAssignment(classId, body);
 
     realtimeService.emitToClassStudents(classId, "assignment_created", {
       assignmentId: assignment.id,
@@ -187,7 +187,7 @@ export class ClassHandler {
     });
   };
 
-  getAssignmentSubmissions = (req: AuthRequest, res: Response): void => {
+  getAssignmentSubmissions = async (req: AuthRequest, res: Response): Promise<void> => {
     const lecturerId = req.user!.id;
     const classId = Number(req.params.id);
     const assignmentId = Number(req.params.assignmentId);
@@ -197,22 +197,21 @@ export class ClassHandler {
       return;
     }
 
-    const classCheck = this.classRepo.findByIdAndLecturerId(classId, lecturerId);
+    const classCheck = await this.classRepo.findByIdAndLecturerId(classId, lecturerId);
     if (!classCheck) {
       res.status(403).json({ error: "Akses ditolak atau kelas tidak ditemukan." });
       return;
     }
 
-    const assignment = this.classRepo.findAssignmentByIdAndClassId(assignmentId, classId);
+    const assignment = await this.classRepo.findAssignmentByIdAndClassId(assignmentId, classId);
     if (!assignment) {
       res.status(404).json({ error: "Tugas tidak ditemukan di kelas ini." });
       return;
     }
 
-    const submissions = this.classRepo.getAssignmentSubmissions(classId, assignmentId);
+    const submissions = await this.classRepo.getAssignmentSubmissions(classId, assignmentId);
     res.json({ assignment, submissions });
   };
 }
 
 export const classHandler = new ClassHandler();
-

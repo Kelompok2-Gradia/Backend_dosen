@@ -17,10 +17,10 @@ const JWT_SECRET = process.env.JWT_SECRET || "gradia_super_secret_jwt_key_2024";
 export class StudentHandler {
   constructor(private studentRepo: StudentRepository = studentRepository) {}
 
-  login = (req: Request, res: Response): void => {
+  login = async (req: Request, res: Response): Promise<void> => {
     const { identifier, password } = req.body as StudentLoginDto;
 
-    const student = this.studentRepo.findByNimOrEmail(identifier);
+    const student = await this.studentRepo.findByNimOrEmail(identifier);
     if (!student) {
       res.status(401).json({ error: "Akun mahasiswa tidak ditemukan. Periksa NIM atau Email Anda." });
       return;
@@ -31,7 +31,6 @@ export class StudentHandler {
       return;
     }
 
-    // Periksa password bcrypt, dengan fallback ke password default 'password123' jika hash belum terisi
     let isPasswordValid = false;
     if (student.password_hash && student.password_hash.startsWith("$2")) {
       isPasswordValid = bcrypt.compareSync(password, student.password_hash);
@@ -64,9 +63,9 @@ export class StudentHandler {
     });
   };
 
-  getProfile = (req: AuthRequest, res: Response): void => {
+  getProfile = async (req: AuthRequest, res: Response): Promise<void> => {
     const studentId = req.user!.id;
-    const student = this.studentRepo.findById(studentId);
+    const student = await this.studentRepo.findById(studentId);
     if (!student) {
       res.status(404).json({ error: "Mahasiswa tidak ditemukan." });
       return;
@@ -75,18 +74,18 @@ export class StudentHandler {
     res.json({ student });
   };
 
-  getDashboard = (req: AuthRequest, res: Response): void => {
+  getDashboard = async (req: AuthRequest, res: Response): Promise<void> => {
     const studentId = req.user!.id;
-    const student = this.studentRepo.findById(studentId);
+    const student = await this.studentRepo.findById(studentId);
     if (!student) {
       res.status(404).json({ error: "Mahasiswa tidak ditemukan." });
       return;
     }
 
-    const stats = this.studentRepo.getStudentDashboardStats(studentId);
-    const courses = this.studentRepo.getStudentCoursesWithGrades(studentId);
-    const attendances = this.studentRepo.getStudentAttendances(studentId);
-    const assignmentsData = this.studentRepo.getStudentAssignments(studentId);
+    const stats = await this.studentRepo.getStudentDashboardStats(studentId);
+    const courses = await this.studentRepo.getStudentCoursesWithGrades(studentId);
+    const attendances = await this.studentRepo.getStudentAttendances(studentId);
+    const assignmentsData = await this.studentRepo.getStudentAssignments(studentId);
 
     res.json({
       student: {
@@ -103,32 +102,32 @@ export class StudentHandler {
     });
   };
 
-  getGrades = (req: AuthRequest, res: Response): void => {
+  getGrades = async (req: AuthRequest, res: Response): Promise<void> => {
     const studentId = req.user!.id;
-    const courses = this.studentRepo.getStudentCoursesWithGrades(studentId);
+    const courses = await this.studentRepo.getStudentCoursesWithGrades(studentId);
     res.json({ courses });
   };
 
-  getAiFeedback = (req: AuthRequest, res: Response): void => {
+  getAiFeedback = async (req: AuthRequest, res: Response): Promise<void> => {
     const studentId = req.user!.id;
-    const feedbacks = this.studentRepo.getStudentAiFeedback(studentId);
+    const feedbacks = await this.studentRepo.getStudentAiFeedback(studentId);
     res.json({ feedbacks });
   };
 
   // -------------------------------------------------------------
   // FITUR MOBILE 1: PRESENSI & KEHADIRAN
   // -------------------------------------------------------------
-  getAttendances = (req: AuthRequest, res: Response): void => {
+  getAttendances = async (req: AuthRequest, res: Response): Promise<void> => {
     const studentId = req.user!.id;
-    const data = this.studentRepo.getStudentAttendances(studentId);
+    const data = await this.studentRepo.getStudentAttendances(studentId);
     res.json(data);
   };
 
-  checkIn = (req: AuthRequest, res: Response): void => {
+  checkIn = async (req: AuthRequest, res: Response): Promise<void> => {
     const studentId = req.user!.id;
     const body = req.body as CheckInAttendanceDto;
 
-    const result = this.studentRepo.checkInAttendance(
+    const result = await this.studentRepo.checkInAttendance(
       studentId,
       body.classId,
       body.type
@@ -143,11 +142,11 @@ export class StudentHandler {
     });
   };
 
-  applyLeave = (req: AuthRequest, res: Response): void => {
+  applyLeave = async (req: AuthRequest, res: Response): Promise<void> => {
     const studentId = req.user!.id;
     const body = req.body as ApplyLeaveDto;
 
-    const result = this.studentRepo.applyLeave(
+    const result = await this.studentRepo.applyLeave(
       studentId,
       body.classId,
       body.status,
@@ -167,15 +166,15 @@ export class StudentHandler {
   // -------------------------------------------------------------
   // FITUR MOBILE 2: TUGAS KULIAH
   // -------------------------------------------------------------
-  getAssignments = (req: AuthRequest, res: Response): void => {
+  getAssignments = async (req: AuthRequest, res: Response): Promise<void> => {
     const studentId = req.user!.id;
     const filter = req.query.filter as string | undefined;
 
-    const data = this.studentRepo.getStudentAssignments(studentId, filter);
+    const data = await this.studentRepo.getStudentAssignments(studentId, filter);
     res.json(data);
   };
 
-  submitAssignment = (req: AuthRequest, res: Response): void => {
+  submitAssignment = async (req: AuthRequest, res: Response): Promise<void> => {
     const studentId = req.user!.id;
     const assignmentId = parseInt(req.params.id, 10);
     const body = req.body as SubmitAssignmentDto;
@@ -185,13 +184,13 @@ export class StudentHandler {
       return;
     }
 
-    const assignment = this.studentRepo.getAssignmentById(assignmentId);
+    const assignment = await this.studentRepo.getAssignmentById(assignmentId);
     if (!assignment) {
       res.status(404).json({ error: "Tugas tidak ditemukan." });
       return;
     }
 
-    const result = this.studentRepo.submitAssignment(
+    const result = await this.studentRepo.submitAssignment(
       studentId,
       assignmentId,
       body.fileUrl,
@@ -213,15 +212,15 @@ export class StudentHandler {
   // -------------------------------------------------------------
   // FITUR MOBILE 3: NOTIFIKASI MAHASISWA
   // -------------------------------------------------------------
-  getNotifications = (req: AuthRequest, res: Response): void => {
+  getNotifications = async (req: AuthRequest, res: Response): Promise<void> => {
     const studentId = req.user!.id;
     const category = req.query.category as string | undefined;
 
-    const data = this.studentRepo.getStudentNotifications(studentId, category);
+    const data = await this.studentRepo.getStudentNotifications(studentId, category);
     res.json(data);
   };
 
-  markNotificationRead = (req: AuthRequest, res: Response): void => {
+  markNotificationRead = async (req: AuthRequest, res: Response): Promise<void> => {
     const studentId = req.user!.id;
     const notifId = parseInt(req.params.id, 10);
 
@@ -230,30 +229,30 @@ export class StudentHandler {
       return;
     }
 
-    this.studentRepo.markNotificationRead(studentId, notifId);
+    await this.studentRepo.markNotificationRead(studentId, notifId);
     res.json({ message: "Notifikasi telah ditandai dibaca." });
   };
 
-  markAllNotificationsRead = (req: AuthRequest, res: Response): void => {
+  markAllNotificationsRead = async (req: AuthRequest, res: Response): Promise<void> => {
     const studentId = req.user!.id;
-    this.studentRepo.markAllNotificationsRead(studentId);
+    await this.studentRepo.markAllNotificationsRead(studentId);
     res.json({ message: "Semua notifikasi telah ditandai dibaca." });
   };
 
   // -------------------------------------------------------------
   // FITUR MOBILE 4: REVIEW / SANGGAHAN NILAI
   // -------------------------------------------------------------
-  getGradeReviews = (req: AuthRequest, res: Response): void => {
+  getGradeReviews = async (req: AuthRequest, res: Response): Promise<void> => {
     const studentId = req.user!.id;
-    const reviews = this.studentRepo.getStudentGradeReviews(studentId);
+    const reviews = await this.studentRepo.getStudentGradeReviews(studentId);
     res.json({ reviews });
   };
 
-  createGradeReview = (req: AuthRequest, res: Response): void => {
+  createGradeReview = async (req: AuthRequest, res: Response): Promise<void> => {
     const studentId = req.user!.id;
     const body = req.body as CreateGradeReviewDto;
 
-    const result = this.studentRepo.createGradeReview(studentId, body);
+    const result = await this.studentRepo.createGradeReview(studentId, body);
     realtimeService.emitToClassLecturer(body.classId, "grade_review_created", {
       studentId,
       component: body.component,
@@ -261,7 +260,7 @@ export class StudentHandler {
     res.status(201).json(result);
   };
 
-  createGradeAppeal = (req: AuthRequest, res: Response): void => {
+  createGradeAppeal = async (req: AuthRequest, res: Response): Promise<void> => {
     const studentId = req.user?.id || req.body.student_id || 1;
     const body = req.body;
     const classId = body.classId || body.class_id || 1;
@@ -269,7 +268,7 @@ export class StudentHandler {
     const currentScore = body.currentScore || body.current_score || "-";
     const reason = body.reason || body.comment || "";
 
-    const result = this.studentRepo.createGradeReview(Number(studentId), {
+    const result = await this.studentRepo.createGradeReview(Number(studentId), {
       classId: Number(classId),
       component: String(component),
       currentScore: String(currentScore),
@@ -282,13 +281,11 @@ export class StudentHandler {
     });
   };
 
-  getGradeAppeals = (req: AuthRequest, res: Response): void => {
+  getGradeAppeals = async (req: AuthRequest, res: Response): Promise<void> => {
     const studentId = req.user?.id || req.query.student_id || 1;
-    const reviews = this.studentRepo.getStudentGradeReviews(Number(studentId));
+    const reviews = await this.studentRepo.getStudentGradeReviews(Number(studentId));
     res.json({ appeals: reviews, reviews });
   };
 }
 
 export const studentHandler = new StudentHandler();
-
-

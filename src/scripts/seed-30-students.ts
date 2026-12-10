@@ -1,4 +1,4 @@
-import { db } from "../db.js";
+import { db, pool } from "../db.js";
 import { isSameProdi } from "../utils/prodi.js";
 
 const defaultPasswordHash = "$2b$10$K2K8WxZHFbU04LaxiJPK4OvP.nXJqfst7X8OX5O6ERIUzDnqDQxuu"; // password123
@@ -87,34 +87,34 @@ export const studentsList = [
   { nim: "23020235", name: "Hafiz Al-Fatih", email: "hafiz.alfatih@student.gradia.ac.id", prodi: "Sistem Informasi" }
 ];
 
-export function seedClassesWithMin30Students(): void {
+export async function seedClassesWithMin30Students(): Promise<void> {
   console.log("🚀 Memulai proses seeding mahasiswa (min. 30 per kelas)...");
 
   // 1. Insert students
-  const insertStudent = db.prepare(`
+  const insertStudentSql = `
     INSERT INTO students (nim, name, email, password_hash, prodi, status)
     VALUES (?, ?, ?, ?, ?, ?)
-    ON CONFLICT(nim) DO UPDATE SET
-      name = excluded.name,
-      email = excluded.email,
-      prodi = excluded.prodi,
+    ON DUPLICATE KEY UPDATE
+      name = VALUES(name),
+      email = VALUES(email),
+      prodi = VALUES(prodi),
       status = 'Aktif'
-  `);
+  `;
 
   for (const s of studentsList) {
-    insertStudent.run(s.nim, s.name, s.email, defaultPasswordHash, s.prodi, "Aktif");
+    await db.execute(insertStudentSql, [s.nim, s.name, s.email, defaultPasswordHash, s.prodi, "Aktif"]);
   }
   console.log(`✅ Berhasil memastikan ${studentsList.length} mahasiswa terdaftar di database.`);
 
   // 2. Fetch all students id map
-  const allStudents = db.prepare("SELECT id, nim, name, prodi FROM students").all() as any[];
+  const allStudents = await db.query<any>("SELECT id, nim, name, prodi FROM students");
   const studentByNim: Record<string, number> = {};
   allStudents.forEach((s) => {
     studentByNim[s.nim] = s.id;
   });
 
   // 3. Fetch all classes
-  const classes = db.prepare("SELECT id, code, title, capacity, prodi FROM classes").all() as any[];
+  const classes = await db.query<any>("SELECT id, code, title, capacity, prodi FROM classes");
   console.log(`📚 Menemukan ${classes.length} kelas di database:`);
   classes.forEach((c) => console.log(`   - [ID ${c.id}] ${c.code}: ${c.title}`));
 
@@ -147,11 +147,11 @@ export function seedClassesWithMin30Students(): void {
     "23020232", "23020233", "23020234", "23020235"
   ];
 
-  const enrollStmt = db.prepare("INSERT OR IGNORE INTO class_enrollments (class_id, student_id) VALUES (?, ?)");
-  const gradeInitStmt = db.prepare(`
-    INSERT OR IGNORE INTO grades (enrollment_id, tugas, uts, uas, final_score, letter_grade, status, ai_feedback)
+  const enrollSql = "INSERT IGNORE INTO class_enrollments (class_id, student_id) VALUES (?, ?)";
+  const gradeInitSql = `
+    INSERT IGNORE INTO grades (enrollment_id, tugas, uts, uas, final_score, letter_grade, status, ai_feedback)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-  `);
+  `;
 
   for (const cls of classes) {
     let targetNims: string[] = [];
@@ -168,8 +168,8 @@ export function seedClassesWithMin30Students(): void {
           const genNim = `24${cls.id}${String(idx).padStart(4, "0")}`;
           const genName = `Mahasiswa ${prodiPrefix} ${idx}`;
           const genEmail = `${genNim.toLowerCase()}@student.gradia.ac.id`;
-          insertStudent.run(genNim, genName, genEmail, defaultPasswordHash, cls.prodi, "Aktif");
-          const inserted = db.prepare("SELECT id, nim, name, prodi FROM students WHERE nim = ?").get(genNim) as any;
+          await db.execute(insertStudentSql, [genNim, genName, genEmail, defaultPasswordHash, cls.prodi, "Aktif"]);
+          const inserted = await db.queryOne<any>("SELECT id, nim, name, prodi FROM students WHERE nim = ?", [genNim]);
           if (inserted) {
             studentByNim[inserted.nim] = inserted.id;
             allStudents.push(inserted);
@@ -182,7 +182,7 @@ export function seedClassesWithMin30Students(): void {
 
     // Ensure capacity accommodates all students
     if (cls.capacity < targetNims.length) {
-      db.prepare("UPDATE classes SET capacity = ? WHERE id = ?").run(Math.max(40, targetNims.length + 5), cls.id);
+      await db.execute("UPDATE classes SET capacity = ? WHERE id = ?", [Math.max(40, targetNims.length + 5), cls.id]);
     }
 
     for (let i = 0; i < targetNims.length; i++) {
@@ -190,12 +190,15 @@ export function seedClassesWithMin30Students(): void {
       const sId = studentByNim[nim];
       if (!sId) continue;
 
-      enrollStmt.run(cls.id, sId);
+      await db.execute(enrollSql, [cls.id, sId]);
 
-      const enr = db.prepare("SELECT id FROM class_enrollments WHERE class_id = ? AND student_id = ?").get(cls.id, sId) as any;
+      const enr = await db.queryOne<any>(
+        "SELECT id FROM class_enrollments WHERE class_id = ? AND student_id = ?",
+        [cls.id, sId]
+      );
       if (!enr) continue;
 
-      const existingGrade = db.prepare("SELECT id FROM grades WHERE enrollment_id = ?").get(enr.id);
+      const existingGrade = await db.queryOne<any>("SELECT id FROM grades WHERE enrollment_id = ?", [enr.id]);
       if (!existingGrade) {
         let tugas: number | null = null;
         let uts: number | null = null;
@@ -244,18 +247,18 @@ export function seedClassesWithMin30Students(): void {
           aiFeedback = "Komponen evaluasi akhir (UAS) belum diinput oleh dosen pengampu.";
         }
 
-        gradeInitStmt.run(enr.id, tugas, uts, uas, finalScore, letterGrade, status, aiFeedback);
+        await db.execute(gradeInitSql, [enr.id, tugas, uts, uas, finalScore, letterGrade, status, aiFeedback]);
       }
     }
   }
 
   // 4. Verification
-  const counts = db.prepare(`
+  const counts = await db.query<any>(`
     SELECT c.id, c.code, c.title, c.capacity, COUNT(ce.id) as enrolled_count
     FROM classes c
     LEFT JOIN class_enrollments ce ON c.id = ce.class_id
     GROUP BY c.id
-  `).all() as any[];
+  `);
 
   console.log("\n📊 Ringkasan Jumlah Mahasiswa per Kelas Setelah Update:");
   counts.forEach((c) => {
@@ -265,5 +268,10 @@ export function seedClassesWithMin30Students(): void {
 
 // Run immediately if executed via CLI
 if (process.argv[1]?.includes("seed-30-students")) {
-  seedClassesWithMin30Students();
+  seedClassesWithMin30Students()
+    .catch((err) => {
+      console.error("Gagal menjalankan seed:", err);
+      process.exitCode = 1;
+    })
+    .finally(() => pool.end());
 }

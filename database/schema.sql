@@ -1,238 +1,244 @@
 -- =====================================================================
--- GRADIA ACADEMIC PORTAL - DATABASE SCHEMA (SQLITE)
+-- GRADIA ACADEMIC PORTAL - DATABASE SCHEMA (MYSQL / INNODB)
 -- =====================================================================
--- Seluruh tabel sesuai arsitektur data pada folder Backend/src/routes
--- (auth, admin, lecturer, classes, grades, ai, dashboard)
--- =====================================================================
-
-PRAGMA foreign_keys = ON;
-PRAGMA journal_mode = WAL;
 
 -- ---------------------------------------------------------------------
 -- 1. TABEL ADMINS (Superadmin & Staf Akademik)
 -- ---------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS admins (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    username TEXT UNIQUE NOT NULL,
-    email TEXT UNIQUE NOT NULL,
-    password_hash TEXT NOT NULL,
-    name TEXT NOT NULL,
-    role TEXT DEFAULT 'superadmin',
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    username VARCHAR(100) UNIQUE NOT NULL,
+    email VARCHAR(191) UNIQUE NOT NULL,
+    password_hash VARCHAR(255) NOT NULL,
+    name VARCHAR(255) NOT NULL,
+    role VARCHAR(50) DEFAULT 'superadmin',
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP
-);
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ---------------------------------------------------------------------
 -- 2. TABEL LECTURERS (Dosen Pengampu)
 -- ---------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS lecturers (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    nidn TEXT UNIQUE NOT NULL,
-    email TEXT UNIQUE NOT NULL,
-    password_hash TEXT NOT NULL,
-    name TEXT NOT NULL,
-    title_prefix TEXT DEFAULT '',
-    title_suffix TEXT DEFAULT '',
-    phone TEXT DEFAULT '',
-    office_room TEXT DEFAULT '',
-    consult_hours TEXT DEFAULT '',
-    status TEXT DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
-    notif_achievement INTEGER DEFAULT 1,
-    notif_deadline INTEGER DEFAULT 1,
-    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
-);
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    nidn VARCHAR(50) UNIQUE NOT NULL,
+    email VARCHAR(191) UNIQUE NOT NULL,
+    password_hash VARCHAR(255) NOT NULL,
+    name VARCHAR(255) NOT NULL,
+    title_prefix VARCHAR(50) DEFAULT '',
+    title_suffix VARCHAR(50) DEFAULT '',
+    phone VARCHAR(50) DEFAULT '',
+    office_room VARCHAR(100) DEFAULT '',
+    consult_hours VARCHAR(255) DEFAULT '',
+    status ENUM('active', 'inactive') DEFAULT 'active',
+    notif_achievement TINYINT(1) DEFAULT 1,
+    notif_deadline TINYINT(1) DEFAULT 1,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_lecturers_nidn (nidn)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ---------------------------------------------------------------------
 -- 3. TABEL CLASSES (Mata Kuliah / Kelas Perkuliahan)
 -- ---------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS classes (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    lecturer_id INTEGER NOT NULL REFERENCES lecturers(id) ON DELETE CASCADE,
-    code TEXT NOT NULL,
-    title TEXT NOT NULL,
-    sks INTEGER NOT NULL DEFAULT 3,
-    prodi TEXT NOT NULL,
-    semester INTEGER NOT NULL DEFAULT 1,
-    academic_year TEXT DEFAULT '2024/2025 Ganjil',
-    capacity INTEGER DEFAULT 40,
-    schedule TEXT DEFAULT '',
-    room TEXT DEFAULT '',
-    weight_tugas REAL DEFAULT 0.25,
-    weight_uts REAL DEFAULT 0.35,
-    weight_uas REAL DEFAULT 0.40,
-    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
-);
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    lecturer_id INT NOT NULL,
+    code VARCHAR(50) NOT NULL,
+    title VARCHAR(255) NOT NULL,
+    sks INT NOT NULL DEFAULT 3,
+    prodi VARCHAR(150) NOT NULL,
+    semester INT NOT NULL DEFAULT 1,
+    academic_year VARCHAR(100) DEFAULT '2024/2025 Ganjil',
+    capacity INT DEFAULT 40,
+    schedule VARCHAR(255) DEFAULT '',
+    room VARCHAR(100) DEFAULT '',
+    weight_tugas DOUBLE DEFAULT 0.25,
+    weight_uts DOUBLE DEFAULT 0.35,
+    weight_uas DOUBLE DEFAULT 0.40,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_classes_lecturer (lecturer_id),
+    FOREIGN KEY (lecturer_id) REFERENCES lecturers(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ---------------------------------------------------------------------
 -- 4. TABEL STUDENTS (Data Mahasiswa)
 -- ---------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS students (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    nim TEXT UNIQUE NOT NULL,
-    name TEXT NOT NULL,
-    email TEXT UNIQUE NOT NULL,
-    password_hash TEXT DEFAULT '',
-    prodi TEXT NOT NULL,
-    status TEXT DEFAULT 'Aktif'
-);
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    nim VARCHAR(50) UNIQUE NOT NULL,
+    name VARCHAR(255) NOT NULL,
+    email VARCHAR(191) UNIQUE NOT NULL,
+    password_hash VARCHAR(255) DEFAULT '',
+    prodi VARCHAR(150) NOT NULL,
+    status VARCHAR(50) DEFAULT 'Aktif',
+    INDEX idx_students_nim (nim)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ---------------------------------------------------------------------
 -- 5. TABEL CLASS_ENROLLMENTS (Pendaftaran Mahasiswa ke Kelas)
 -- ---------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS class_enrollments (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    class_id INTEGER NOT NULL REFERENCES classes(id) ON DELETE CASCADE,
-    student_id INTEGER NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    class_id INT NOT NULL,
+    student_id INT NOT NULL,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-    UNIQUE(class_id, student_id)
-);
+    UNIQUE KEY uq_class_student (class_id, student_id),
+    INDEX idx_enrollments_class (class_id),
+    INDEX idx_enrollments_student (student_id),
+    FOREIGN KEY (class_id) REFERENCES classes(id) ON DELETE CASCADE,
+    FOREIGN KEY (student_id) REFERENCES students(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ---------------------------------------------------------------------
 -- 6. TABEL GRADES (Komponen Nilai & AI Feedback OBE)
 -- ---------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS grades (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    enrollment_id INTEGER UNIQUE NOT NULL REFERENCES class_enrollments(id) ON DELETE CASCADE,
-    tugas REAL DEFAULT NULL,
-    uts REAL DEFAULT NULL,
-    uas REAL DEFAULT NULL,
-    final_score REAL DEFAULT NULL,
-    letter_grade TEXT DEFAULT NULL,
-    status TEXT DEFAULT 'Belum lengkap',
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    enrollment_id INT UNIQUE NOT NULL,
+    tugas DOUBLE DEFAULT NULL,
+    uts DOUBLE DEFAULT NULL,
+    uas DOUBLE DEFAULT NULL,
+    final_score DOUBLE DEFAULT NULL,
+    letter_grade VARCHAR(10) DEFAULT NULL,
+    status VARCHAR(50) DEFAULT 'Belum lengkap',
     ai_feedback TEXT DEFAULT NULL,
-    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
-);
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    INDEX idx_grades_enrollment (enrollment_id),
+    FOREIGN KEY (enrollment_id) REFERENCES class_enrollments(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ---------------------------------------------------------------------
 -- 6B. TABEL GRADE_QUESTION_ITEMS (Rincian Nilai Per Butir Soal)
 -- ---------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS grade_question_items (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    enrollment_id INTEGER NOT NULL REFERENCES class_enrollments(id) ON DELETE CASCADE,
-    component TEXT NOT NULL CHECK(component IN ('tugas', 'uts', 'uas')),
-    question_number INTEGER NOT NULL,
-    question_title TEXT NOT NULL,
-    score REAL NOT NULL DEFAULT 0,
-    max_score REAL NOT NULL DEFAULT 100,
-    comment TEXT DEFAULT '',
-    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-    UNIQUE(enrollment_id, component, question_number)
-);
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    enrollment_id INT NOT NULL,
+    component ENUM('tugas', 'uts', 'uas') NOT NULL,
+    question_number INT NOT NULL,
+    question_title VARCHAR(255) NOT NULL,
+    score DOUBLE NOT NULL DEFAULT 0,
+    max_score DOUBLE NOT NULL DEFAULT 100,
+    comment TEXT DEFAULT NULL,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_grade_question (enrollment_id, component, question_number),
+    FOREIGN KEY (enrollment_id) REFERENCES class_enrollments(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ---------------------------------------------------------------------
 -- 7. TABEL PASSWORD_RESET_TOKENS (Token Reset Sandi Dosen Sekali Pakai)
 -- ---------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS password_reset_tokens (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    lecturer_id INTEGER NOT NULL REFERENCES lecturers(id) ON DELETE CASCADE,
-    token_hash TEXT UNIQUE NOT NULL,
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    lecturer_id INT NOT NULL,
+    token_hash VARCHAR(255) UNIQUE NOT NULL,
     expires_at DATETIME NOT NULL,
     used_at DATETIME DEFAULT NULL,
-    requested_by TEXT NOT NULL DEFAULT 'self' CHECK (requested_by IN ('self', 'admin')),
-    created_by_admin_id INTEGER REFERENCES admins(id) ON DELETE SET NULL,
-    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
-);
+    requested_by ENUM('self', 'admin') NOT NULL DEFAULT 'self',
+    created_by_admin_id INT DEFAULT NULL,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_password_reset_tokens_hash (token_hash),
+    INDEX idx_password_reset_tokens_lecturer (lecturer_id),
+    FOREIGN KEY (lecturer_id) REFERENCES lecturers(id) ON DELETE CASCADE,
+    FOREIGN KEY (created_by_admin_id) REFERENCES admins(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ---------------------------------------------------------------------
 -- 8. TABEL ATTENDANCES (Presensi Mahasiswa per Pertemuan)
 -- ---------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS attendances (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    class_id INTEGER NOT NULL REFERENCES classes(id) ON DELETE CASCADE,
-    student_id INTEGER NOT NULL REFERENCES students(id) ON DELETE CASCADE,
-    pertemuan INTEGER NOT NULL DEFAULT 1,
-    status TEXT NOT NULL CHECK(status IN ('hadir', 'izin', 'sakit', 'alpa')),
-    notes TEXT DEFAULT '',
-    attachment_url TEXT DEFAULT '',
-    alasan_koreksi TEXT DEFAULT '',
-    audit_dosen INTEGER DEFAULT 0,
-    date DATE DEFAULT CURRENT_DATE,
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    class_id INT NOT NULL,
+    student_id INT NOT NULL,
+    pertemuan INT NOT NULL DEFAULT 1,
+    status ENUM('hadir', 'izin', 'sakit', 'alpa') NOT NULL,
+    notes TEXT DEFAULT NULL,
+    attachment_url VARCHAR(500) DEFAULT '',
+    alasan_koreksi TEXT DEFAULT NULL,
+    audit_dosen TINYINT(1) DEFAULT 0,
+    date DATE DEFAULT NULL,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-    UNIQUE(class_id, student_id, pertemuan)
-);
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_attendance_class_student_pertemuan (class_id, student_id, pertemuan),
+    INDEX idx_attendances_student (student_id),
+    INDEX idx_attendances_class (class_id),
+    FOREIGN KEY (class_id) REFERENCES classes(id) ON DELETE CASCADE,
+    FOREIGN KEY (student_id) REFERENCES students(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ---------------------------------------------------------------------
 -- 8B. TABEL ATTENDANCE_SESSIONS (Sesi Buka/Tutup Presensi per Pertemuan)
 -- ---------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS attendance_sessions (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    class_id INTEGER NOT NULL REFERENCES classes(id) ON DELETE CASCADE,
-    pertemuan INTEGER NOT NULL DEFAULT 1,
-    is_open INTEGER NOT NULL DEFAULT 0,
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    class_id INT NOT NULL,
+    pertemuan INT NOT NULL DEFAULT 1,
+    is_open TINYINT(1) NOT NULL DEFAULT 0,
     opened_at DATETIME DEFAULT NULL,
     closed_at DATETIME DEFAULT NULL,
-    duration_minutes INTEGER DEFAULT NULL,
+    duration_minutes INT DEFAULT NULL,
     expires_at DATETIME DEFAULT NULL,
-    date DATE DEFAULT CURRENT_DATE,
-    UNIQUE(class_id, pertemuan)
-);
+    date DATE DEFAULT NULL,
+    UNIQUE KEY uq_attendance_session (class_id, pertemuan),
+    FOREIGN KEY (class_id) REFERENCES classes(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ---------------------------------------------------------------------
 -- 9. TABEL ASSIGNMENTS (Tugas Perkuliahan) & SUBMISSIONS
 -- ---------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS assignments (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    class_id INTEGER NOT NULL REFERENCES classes(id) ON DELETE CASCADE,
-    title TEXT NOT NULL,
-    description TEXT DEFAULT '',
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    class_id INT NOT NULL,
+    title VARCHAR(255) NOT NULL,
+    description TEXT DEFAULT NULL,
     deadline DATETIME NOT NULL,
-    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
-);
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_assignments_class (class_id),
+    FOREIGN KEY (class_id) REFERENCES classes(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS assignment_submissions (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    assignment_id INTEGER NOT NULL REFERENCES assignments(id) ON DELETE CASCADE,
-    student_id INTEGER NOT NULL REFERENCES students(id) ON DELETE CASCADE,
-    file_url TEXT DEFAULT '',
-    notes TEXT DEFAULT '',
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    assignment_id INT NOT NULL,
+    student_id INT NOT NULL,
+    file_url VARCHAR(500) DEFAULT '',
+    notes TEXT DEFAULT NULL,
     submitted_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-    status TEXT DEFAULT 'Terkumpul' CHECK(status IN ('Terkumpul', 'Terlambat', 'Dinilai')),
-    score REAL DEFAULT NULL,
-    UNIQUE(assignment_id, student_id)
-);
+    status ENUM('Terkumpul', 'Terlambat', 'Dinilai') DEFAULT 'Terkumpul',
+    score DOUBLE DEFAULT NULL,
+    UNIQUE KEY uq_submission_assignment_student (assignment_id, student_id),
+    INDEX idx_submissions_student (student_id),
+    FOREIGN KEY (assignment_id) REFERENCES assignments(id) ON DELETE CASCADE,
+    FOREIGN KEY (student_id) REFERENCES students(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ---------------------------------------------------------------------
 -- 10. TABEL NOTIFICATIONS (Pemberitahuan Mahasiswa)
 -- ---------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS notifications (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    student_id INTEGER NOT NULL REFERENCES students(id) ON DELETE CASCADE,
-    category TEXT NOT NULL CHECK(category IN ('nilai', 'pengumuman', 'reminder', 'sistem')),
-    title TEXT NOT NULL,
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    student_id INT NOT NULL,
+    category ENUM('nilai', 'pengumuman', 'reminder', 'sistem') NOT NULL,
+    title VARCHAR(255) NOT NULL,
     message TEXT NOT NULL,
-    is_read INTEGER DEFAULT 0,
-    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
-);
+    is_read TINYINT(1) DEFAULT 0,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_notifications_student (student_id),
+    FOREIGN KEY (student_id) REFERENCES students(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ---------------------------------------------------------------------
 -- 11. TABEL GRADE_REVIEWS (Pengajuan Review / Sanggahan Nilai)
 -- ---------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS grade_reviews (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    student_id INTEGER NOT NULL REFERENCES students(id) ON DELETE CASCADE,
-    class_id INTEGER NOT NULL REFERENCES classes(id) ON DELETE CASCADE,
-    component TEXT NOT NULL,
-    current_score TEXT NOT NULL,
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    student_id INT NOT NULL,
+    class_id INT NOT NULL,
+    component VARCHAR(50) NOT NULL,
+    current_score VARCHAR(50) NOT NULL,
     reason TEXT NOT NULL,
-    status TEXT DEFAULT 'pending' CHECK(status IN ('pending', 'approved', 'rejected')),
-    lecturer_response TEXT DEFAULT '',
-    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
-);
-
--- ---------------------------------------------------------------------
--- INDEXES UNTUK OPTIMASI PERFORMA QUERY
--- ---------------------------------------------------------------------
-CREATE INDEX IF NOT EXISTS idx_classes_lecturer ON classes(lecturer_id);
-CREATE INDEX IF NOT EXISTS idx_enrollments_class ON class_enrollments(class_id);
-CREATE INDEX IF NOT EXISTS idx_enrollments_student ON class_enrollments(student_id);
-CREATE INDEX IF NOT EXISTS idx_grades_enrollment ON grades(enrollment_id);
-CREATE INDEX IF NOT EXISTS idx_students_nim ON students(nim);
-CREATE INDEX IF NOT EXISTS idx_lecturers_nidn ON lecturers(nidn);
-CREATE INDEX IF NOT EXISTS idx_password_reset_tokens_hash ON password_reset_tokens(token_hash);
-CREATE INDEX IF NOT EXISTS idx_password_reset_tokens_lecturer ON password_reset_tokens(lecturer_id);
-CREATE INDEX IF NOT EXISTS idx_attendances_student ON attendances(student_id);
-CREATE INDEX IF NOT EXISTS idx_attendances_class ON attendances(class_id);
-CREATE INDEX IF NOT EXISTS idx_assignments_class ON assignments(class_id);
-CREATE INDEX IF NOT EXISTS idx_submissions_student ON assignment_submissions(student_id);
-CREATE INDEX IF NOT EXISTS idx_notifications_student ON notifications(student_id);
-CREATE INDEX IF NOT EXISTS idx_reviews_student ON grade_reviews(student_id);
+    status ENUM('pending', 'approved', 'rejected') DEFAULT 'pending',
+    lecturer_response TEXT DEFAULT NULL,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_reviews_student (student_id),
+    FOREIGN KEY (student_id) REFERENCES students(id) ON DELETE CASCADE,
+    FOREIGN KEY (class_id) REFERENCES classes(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

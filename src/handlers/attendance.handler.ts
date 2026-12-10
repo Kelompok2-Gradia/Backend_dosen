@@ -11,23 +11,23 @@ export class AttendanceHandler {
     private classRepo: ClassRepository = classRepository
   ) {}
 
-  getSchedule = (req: AuthRequest, res: Response): void => {
+  getSchedule = async (req: AuthRequest, res: Response): Promise<void> => {
     const lecturerId = req.user!.id;
-    const classes = this.attendanceRepo.getLecturerSchedule(lecturerId);
+    const classes = await this.attendanceRepo.getLecturerSchedule(lecturerId);
     res.json({ classes });
   };
 
-  toggleSession = (req: AuthRequest, res: Response): void => {
+  toggleSession = async (req: AuthRequest, res: Response): Promise<void> => {
     const lecturerId = req.user!.id;
     const { classId, pertemuan, isOpen, durationMinutes, expiresAt } = req.body as ToggleSessionDto;
 
-    const classCheck = this.classRepo.findByIdAndLecturerId(classId, lecturerId);
+    const classCheck = await this.classRepo.findByIdAndLecturerId(classId, lecturerId);
     if (!classCheck) {
       res.status(403).json({ error: "Akses ditolak atau kelas tidak ditemukan." });
       return;
     }
 
-    const session = this.attendanceRepo.toggleSession(classId, pertemuan, isOpen, durationMinutes, expiresAt);
+    const session = await this.attendanceRepo.toggleSession(classId, pertemuan, isOpen, durationMinutes, expiresAt);
     realtimeService.emitToClassStudents(classId, "attendance_updated", {
       pertemuan,
       isOpen,
@@ -60,17 +60,17 @@ export class AttendanceHandler {
     });
   };
 
-  updateSessionTimer = (req: AuthRequest, res: Response): void => {
+  updateSessionTimer = async (req: AuthRequest, res: Response): Promise<void> => {
     const lecturerId = req.user!.id;
     const { classId, pertemuan, durationMinutes, expiresAt, isOpen } = req.body as UpdateSessionTimerDto;
 
-    const classCheck = this.classRepo.findByIdAndLecturerId(classId, lecturerId);
+    const classCheck = await this.classRepo.findByIdAndLecturerId(classId, lecturerId);
     if (!classCheck) {
       res.status(403).json({ error: "Akses ditolak atau kelas tidak ditemukan." });
       return;
     }
 
-    const session = this.attendanceRepo.updateSessionTimer(
+    const session = await this.attendanceRepo.updateSessionTimer(
       classId,
       pertemuan,
       durationMinutes,
@@ -113,7 +113,7 @@ export class AttendanceHandler {
     });
   };
 
-  getClassAttendance = (req: AuthRequest, res: Response): void => {
+  getClassAttendance = async (req: AuthRequest, res: Response): Promise<void> => {
     const lecturerId = req.user!.id;
     const classId = Number(req.params.classId);
     const pertemuanParam = req.query.pertemuan ? Number(req.query.pertemuan) : undefined;
@@ -123,13 +123,13 @@ export class AttendanceHandler {
       return;
     }
 
-    const classCheck = this.classRepo.findByIdAndLecturerId(classId, lecturerId);
+    const classCheck = await this.classRepo.findByIdAndLecturerId(classId, lecturerId);
     if (!classCheck) {
       res.status(403).json({ error: "Akses ditolak atau kelas tidak ditemukan." });
       return;
     }
 
-    const detail = this.attendanceRepo.getClassAttendanceDetail(
+    const detail = await this.attendanceRepo.getClassAttendanceDetail(
       classId,
       pertemuanParam && !isNaN(pertemuanParam) ? pertemuanParam : undefined
     );
@@ -142,7 +142,7 @@ export class AttendanceHandler {
     res.json(detail);
   };
 
-  correctStudentAttendance = (req: AuthRequest, res: Response): void => {
+  correctStudentAttendance = async (req: AuthRequest, res: Response): Promise<void> => {
     const lecturerId = req.user!.id;
     const classId = Number(req.params.classId);
     const studentId = Number(req.params.studentId);
@@ -153,13 +153,13 @@ export class AttendanceHandler {
       return;
     }
 
-    const classCheck = this.classRepo.findByIdAndLecturerId(classId, lecturerId);
+    const classCheck = await this.classRepo.findByIdAndLecturerId(classId, lecturerId);
     if (!classCheck) {
       res.status(403).json({ error: "Akses ditolak atau kelas tidak ditemukan." });
       return;
     }
 
-    const updated = this.attendanceRepo.correctStudentAttendance(
+    const updated = await this.attendanceRepo.correctStudentAttendance(
       classId,
       studentId,
       pertemuan,
@@ -195,4 +195,3 @@ export class AttendanceHandler {
 }
 
 export const attendanceHandler = new AttendanceHandler();
-

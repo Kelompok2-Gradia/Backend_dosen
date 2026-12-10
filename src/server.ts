@@ -64,7 +64,7 @@ app.use("/api/", globalLimiter);
 // ==========================================
 // 5. INISIALISASI DATABASE (SCHEMA & SEED)
 // ==========================================
-initDatabase();
+// Dilakukan sebelum server mulai menerima request (lihat bagian bawah)
 
 // ==========================================
 // 6. ROUTE HANDLERS (LAPISAN ROUTER)
@@ -130,8 +130,15 @@ app.use((err: any, _req: express.Request, res: express.Response, _next: express.
   });
 });
 
-app.listen(Number(PORT), "0.0.0.0", () => {
-  console.log(`🚀 Gradia Backend berjalan di http://localhost:${PORT}`);
-});
+initDatabase()
+  .then(() => {
+    app.listen(Number(PORT), "0.0.0.0", () => {
+      console.log(`🚀 Gradia Backend berjalan di http://localhost:${PORT}`);
+    });
+  })
+  .catch((err) => {
+    console.error("❌ Gagal menginisialisasi database MySQL:", err?.message || err);
+    process.exit(1);
+  });
 
 export default app;

@@ -27,7 +27,7 @@ export class AuthHandler {
    * Pengecekan User Terpadu Lewat Backend:
    * Otomatis memvalidasi kredensial Administrator atau Dosen dengan pengecekan role yang ketat.
    */
-  login = (req: Request, res: Response): void => {
+  login = async (req: Request, res: Response): Promise<void> => {
     const { identifier, password, role: requestedRole } = req.body as LoginDto;
 
     // =========================================================================
@@ -35,7 +35,7 @@ export class AuthHandler {
     // Hanya akun admin yang boleh login; jika akun dosen mencoba login, timbul error!
     // =========================================================================
     if (requestedRole === "admin") {
-      const admin = this.adminRepo.findByUsernameOrEmail(identifier);
+      const admin = await this.adminRepo.findByUsernameOrEmail(identifier);
       if (admin) {
         const isPasswordValid = bcrypt.compareSync(password, admin.password_hash);
         if (isPasswordValid) {
@@ -73,7 +73,7 @@ export class AuthHandler {
       }
 
       // Cek apakah akun terdaftar sebagai Dosen
-      const lecturer = this.lecturerRepo.findByNidnOrEmail(identifier);
+      const lecturer = await this.lecturerRepo.findByNidnOrEmail(identifier);
       if (lecturer) {
         // Terjadi error: akun dosen dilarang login ke dashboard admin
         res.status(403).json({
@@ -93,7 +93,7 @@ export class AuthHandler {
     // Hanya akun dosen yang boleh login; jika admin mencoba login, timbul error
     // =========================================================================
     if (requestedRole === "dosen") {
-      const lecturer = this.lecturerRepo.findByNidnOrEmail(identifier);
+      const lecturer = await this.lecturerRepo.findByNidnOrEmail(identifier);
       if (lecturer) {
         if (lecturer.status === "inactive") {
           res.status(403).json({
@@ -142,7 +142,7 @@ export class AuthHandler {
       }
 
       // Cek apakah akun terdaftar sebagai Administrator
-      const admin = this.adminRepo.findByUsernameOrEmail(identifier);
+      const admin = await this.adminRepo.findByUsernameOrEmail(identifier);
       if (admin) {
         res.status(403).json({
           error: "Akses ditolak. Akun Anda terdaftar sebagai Administrator. Silakan login melalui tab Admin.",
@@ -160,7 +160,7 @@ export class AuthHandler {
     // 3. FALLBACK TANPA PARAMETER ROLE (Backward Compatibility)
     // =========================================================================
     // 1. Cek apakah kredensial cocok dengan Administrator
-    const admin = this.adminRepo.findByUsernameOrEmail(identifier);
+    const admin = await this.adminRepo.findByUsernameOrEmail(identifier);
     if (admin) {
       const isPasswordValid = bcrypt.compareSync(password, admin.password_hash);
       if (isPasswordValid) {
@@ -195,7 +195,7 @@ export class AuthHandler {
     }
 
     // 2. Cek apakah kredensial cocok dengan Dosen
-    const lecturer = this.lecturerRepo.findByNidnOrEmail(identifier);
+    const lecturer = await this.lecturerRepo.findByNidnOrEmail(identifier);
     if (lecturer) {
       if (lecturer.status === "inactive") {
         res.status(403).json({
@@ -258,7 +258,7 @@ export class AuthHandler {
 
   forgotPassword = async (req: Request, res: Response): Promise<void> => {
     const { identifier } = req.body as ForgotPasswordDto;
-    const lecturer = this.lecturerRepo.findByNidnOrEmail(identifier);
+    const lecturer = await this.lecturerRepo.findByNidnOrEmail(identifier);
 
     if (!lecturer) {
       res.status(404).json({
@@ -287,9 +287,9 @@ export class AuthHandler {
     }
   };
 
-  verifyResetToken = (req: Request, res: Response): void => {
+  verifyResetToken = async (req: Request, res: Response): Promise<void> => {
     const token = String(req.query.token || "");
-    if (!passwordResetService.verifyToken(token)) {
+    if (!(await passwordResetService.verifyToken(token))) {
       res.status(400).json({
         valid: false,
         error: "Tautan reset kata sandi tidak valid atau sudah kedaluwarsa.",
@@ -299,10 +299,10 @@ export class AuthHandler {
     res.json({ valid: true });
   };
 
-  resetPasswordWithToken = (req: Request, res: Response): void => {
+  resetPasswordWithToken = async (req: Request, res: Response): Promise<void> => {
     const { token, newPassword } = req.body as ResetPasswordWithTokenDto;
     try {
-      passwordResetService.completeReset(token, newPassword);
+      await passwordResetService.completeReset(token, newPassword);
       res.json({
         message: "Kata sandi berhasil diperbarui. Silakan login dengan kata sandi baru Anda.",
       });

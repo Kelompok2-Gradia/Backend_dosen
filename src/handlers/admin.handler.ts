@@ -12,7 +12,6 @@ import { isSameProdi } from "../utils/prodi.js";
 import {
   AdminLoginDto,
   CreateLecturerDto,
-  UpdateLecturerDto,
   CreateStudentDto,
   UpdateStudentDto,
 } from "../dto/admin.dto.js";
@@ -28,7 +27,7 @@ export class AdminHandler {
     private gradeRepo: GradeRepository = gradeRepository
   ) {}
 
-  login = (req: Request, res: Response): void => {
+  login = async (req: Request, res: Response): Promise<void> => {
     const body = req.body as AdminLoginDto;
     const loginIdentifier = body.username || body.identifier;
 
@@ -37,10 +36,9 @@ export class AdminHandler {
       return;
     }
 
-    const admin = this.adminRepo.findByUsernameOrEmail(loginIdentifier);
+    const admin = await this.adminRepo.findByUsernameOrEmail(loginIdentifier);
     if (!admin) {
-      // Cek apakah akun ini terdaftar sebagai Dosen
-      const lecturer = this.lecturerRepo.findByNidnOrEmail(loginIdentifier);
+      const lecturer = await this.lecturerRepo.findByNidnOrEmail(loginIdentifier);
       if (lecturer) {
         res.status(403).json({
           error: "Akses ditolak. Akun Anda terdaftar sebagai Dosen. Hanya akun Administrator yang berhak login ke Dashboard Admin.",
@@ -86,9 +84,9 @@ export class AdminHandler {
     });
   };
 
-  getProfile = (req: AuthRequest, res: Response): void => {
+  getProfile = async (req: AuthRequest, res: Response): Promise<void> => {
     const adminId = req.user!.id;
-    const admin = this.adminRepo.findById(adminId);
+    const admin = await this.adminRepo.findById(adminId);
     if (!admin) {
       res.status(404).json({ error: "Administrator tidak ditemukan." });
       return;
@@ -96,27 +94,27 @@ export class AdminHandler {
     res.json({ admin });
   };
 
-  getDashboard = (_req: AuthRequest, res: Response): void => {
-    const data = this.adminRepo.getDashboardStats();
+  getDashboard = async (_req: AuthRequest, res: Response): Promise<void> => {
+    const data = await this.adminRepo.getDashboardStats();
     res.json(data);
   };
 
-  getLecturers = (_req: AuthRequest, res: Response): void => {
-    const lecturers = this.lecturerRepo.findAll();
+  getLecturers = async (_req: AuthRequest, res: Response): Promise<void> => {
+    const lecturers = await this.lecturerRepo.findAll();
     res.json({ lecturers });
   };
 
-  createLecturer = (req: AuthRequest, res: Response): void => {
+  createLecturer = async (req: AuthRequest, res: Response): Promise<void> => {
     const body = req.body as CreateLecturerDto;
 
-    const dup = this.lecturerRepo.checkDuplicate(body.nidn, body.email);
+    const dup = await this.lecturerRepo.checkDuplicate(body.nidn, body.email);
     if (dup) {
       res.status(400).json({ error: "NIDN atau Email dosen sudah terdaftar pada sistem." });
       return;
     }
 
     const passwordHash = bcrypt.hashSync(body.password, 10);
-    const lecturerId = this.lecturerRepo.create({
+    const lecturerId = await this.lecturerRepo.create({
       nidn: body.nidn,
       email: body.email,
       passwordHash,
@@ -134,17 +132,17 @@ export class AdminHandler {
     });
   };
 
-  updateLecturer = (req: AuthRequest, res: Response): void => {
+  updateLecturer = async (req: AuthRequest, res: Response): Promise<void> => {
     const lecturerId = Number(req.params.id);
-    const current = this.lecturerRepo.findById(lecturerId);
+    const current = await this.lecturerRepo.findById(lecturerId);
     if (!current) {
       res.status(404).json({ error: "Dosen tidak ditemukan." });
       return;
     }
 
-    const { nidn, email, resetPassword, status } = req.body;
+    const { nidn, email, resetPassword } = req.body;
     if (nidn || email) {
-      const dup = this.lecturerRepo.checkDuplicate(
+      const dup = await this.lecturerRepo.checkDuplicate(
         nidn || current.nidn,
         email || current.email,
         lecturerId
@@ -155,7 +153,7 @@ export class AdminHandler {
       }
     }
 
-    this.lecturerRepo.updateAdminFields(lecturerId, {
+    await this.lecturerRepo.updateAdminFields(lecturerId, {
       nidn: req.body.nidn,
       email: req.body.email,
       name: req.body.name,
@@ -169,7 +167,7 @@ export class AdminHandler {
 
     if (resetPassword && typeof resetPassword === "string" && resetPassword.length >= 6) {
       const newHash = bcrypt.hashSync(resetPassword, 10);
-      this.lecturerRepo.updatePassword(lecturerId, newHash);
+      await this.lecturerRepo.updatePassword(lecturerId, newHash);
     }
 
     res.json({ message: "Data dosen berhasil diperbarui." });
@@ -177,7 +175,7 @@ export class AdminHandler {
 
   resetLecturerPassword = async (req: AuthRequest, res: Response): Promise<void> => {
     const lecturerId = Number(req.params.id);
-    const lecturer = this.lecturerRepo.findById(lecturerId);
+    const lecturer = await this.lecturerRepo.findById(lecturerId);
     if (!lecturer) {
       res.status(404).json({ error: "Dosen tidak ditemukan." });
       return;
@@ -203,21 +201,21 @@ export class AdminHandler {
     }
   };
 
-  deleteLecturer = (req: AuthRequest, res: Response): void => {
+  deleteLecturer = async (req: AuthRequest, res: Response): Promise<void> => {
     const lecturerId = Number(req.params.id);
-    const current = this.lecturerRepo.findById(lecturerId);
+    const current = await this.lecturerRepo.findById(lecturerId);
     if (!current) {
       res.status(404).json({ error: "Dosen tidak ditemukan." });
       return;
     }
 
-    this.lecturerRepo.delete(lecturerId);
+    await this.lecturerRepo.delete(lecturerId);
     res.json({ message: "Akun dosen berhasil dihapus beserta kelas terkait." });
   };
 
-  impersonateLecturer = (req: AuthRequest, res: Response): void => {
+  impersonateLecturer = async (req: AuthRequest, res: Response): Promise<void> => {
     const lecturerId = Number(req.params.id);
-    const lecturer = this.lecturerRepo.findById(lecturerId);
+    const lecturer = await this.lecturerRepo.findById(lecturerId);
     if (!lecturer) {
       res.status(404).json({ error: "Dosen tidak ditemukan." });
       return;
@@ -264,42 +262,42 @@ export class AdminHandler {
     });
   };
 
-  getStudents = (req: AuthRequest, res: Response): void => {
+  getStudents = async (req: AuthRequest, res: Response): Promise<void> => {
     const { search, prodi } = req.query;
-    const students = this.studentRepo.findAll(
+    const students = await this.studentRepo.findAll(
       search ? String(search) : undefined,
       prodi ? String(prodi) : undefined
     );
     res.json({ students });
   };
 
-  createStudent = (req: AuthRequest, res: Response): void => {
+  createStudent = async (req: AuthRequest, res: Response): Promise<void> => {
     const body = req.body as CreateStudentDto;
-    const exists = this.studentRepo.findByNim(body.nim);
+    const exists = await this.studentRepo.findByNim(body.nim);
     if (exists) {
       res.status(400).json({ error: "NIM sudah terdaftar." });
       return;
     }
 
-    const studentId = this.studentRepo.create(body);
+    const studentId = await this.studentRepo.create(body);
     res.status(201).json({ message: "Mahasiswa berhasil ditambahkan.", studentId });
   };
 
-  updateStudent = (req: AuthRequest, res: Response): void => {
+  updateStudent = async (req: AuthRequest, res: Response): Promise<void> => {
     const studentId = Number(req.params.id);
-    const current = this.studentRepo.findById(studentId);
+    const current = await this.studentRepo.findById(studentId);
     if (!current) {
       res.status(404).json({ error: "Mahasiswa tidak ditemukan." });
       return;
     }
 
-    this.studentRepo.update(studentId, req.body as UpdateStudentDto);
+    await this.studentRepo.update(studentId, req.body as UpdateStudentDto);
     res.json({ message: "Data mahasiswa berhasil diperbarui." });
   };
 
-  resetStudentPassword = (req: AuthRequest, res: Response): void => {
+  resetStudentPassword = async (req: AuthRequest, res: Response): Promise<void> => {
     const studentId = Number(req.params.id);
-    const current = this.studentRepo.findById(studentId);
+    const current = await this.studentRepo.findById(studentId);
     if (!current) {
       res.status(404).json({ error: "Mahasiswa tidak ditemukan." });
       return;
@@ -312,41 +310,41 @@ export class AdminHandler {
     }
 
     const newHash = bcrypt.hashSync(password.trim(), 10);
-    this.studentRepo.update(studentId, { passwordHash: newHash });
+    await this.studentRepo.update(studentId, { passwordHash: newHash });
 
     res.json({ message: "Kata sandi mahasiswa berhasil direset." });
   };
 
-  deleteStudent = (req: AuthRequest, res: Response): void => {
+  deleteStudent = async (req: AuthRequest, res: Response): Promise<void> => {
     const studentId = Number(req.params.id);
-    const current = this.studentRepo.findById(studentId);
+    const current = await this.studentRepo.findById(studentId);
     if (!current) {
       res.status(404).json({ error: "Mahasiswa tidak ditemukan." });
       return;
     }
 
-    this.studentRepo.delete(studentId);
+    await this.studentRepo.delete(studentId);
     res.json({ message: "Mahasiswa berhasil dihapus." });
   };
 
-  getClasses = (req: AuthRequest, res: Response): void => {
+  getClasses = async (req: AuthRequest, res: Response): Promise<void> => {
     const { search, lecturer_id } = req.query;
     const lecturerIdNum = lecturer_id ? Number(lecturer_id) : undefined;
-    const classes = this.classRepo.findAllWithLecturer(
+    const classes = await this.classRepo.findAllWithLecturer(
       search ? String(search) : undefined,
       isNaN(lecturerIdNum!) ? undefined : lecturerIdNum
     );
     res.json({ classes });
   };
 
-  createClass = (req: AuthRequest, res: Response): void => {
+  createClass = async (req: AuthRequest, res: Response): Promise<void> => {
     const { lecturer_id, code, title, sks, prodi, semester, academic_year, capacity, schedule, room } = req.body;
     if (!lecturer_id || !code || !title) {
       res.status(400).json({ error: "Kode kelas, nama mata kuliah, dan dosen pengampu wajib diisi." });
       return;
     }
 
-    const lecturer = this.lecturerRepo.findById(Number(lecturer_id));
+    const lecturer = await this.lecturerRepo.findById(Number(lecturer_id));
     if (!lecturer) {
       res.status(404).json({ error: "Dosen pengampu tidak ditemukan." });
       return;
@@ -355,7 +353,7 @@ export class AdminHandler {
     const requestedCapacity = capacity ? Number(capacity) : 40;
     const effectiveCapacity = Math.max(requestedCapacity, 30);
 
-    const classId = this.classRepo.create({
+    const classId = await this.classRepo.create({
       lecturerId: Number(lecturer_id),
       code: String(code),
       title: String(title),
@@ -368,7 +366,7 @@ export class AdminHandler {
       room: room ? String(room) : "",
     });
 
-    const addedCount = this.fillMinimumStudentsForClass(classId, 30);
+    const addedCount = await this.fillMinimumStudentsForClass(classId, 30);
 
     res.status(201).json({
       message: `Kelas berhasil dibuat dan otomatis diisi ${addedCount} mahasiswa (minimal 30 mahasiswa).`,
@@ -377,9 +375,9 @@ export class AdminHandler {
     });
   };
 
-  updateClass = (req: AuthRequest, res: Response): void => {
+  updateClass = async (req: AuthRequest, res: Response): Promise<void> => {
     const classId = Number(req.params.id);
-    const existing = this.classRepo.findById(classId);
+    const existing = await this.classRepo.findById(classId);
     if (!existing) {
       res.status(404).json({ error: "Kelas tidak ditemukan." });
       return;
@@ -387,7 +385,7 @@ export class AdminHandler {
 
     const { lecturer_id, code, title, sks, prodi, semester, academic_year, capacity, schedule, room } = req.body;
 
-    this.classRepo.adminUpdate(classId, {
+    await this.classRepo.adminUpdate(classId, {
       lecturerId: lecturer_id ? Number(lecturer_id) : undefined,
       code: code ? String(code) : undefined,
       title: title ? String(title) : undefined,
@@ -403,39 +401,39 @@ export class AdminHandler {
     res.json({ message: "Data kelas berhasil diperbarui." });
   };
 
-  deleteClass = (req: AuthRequest, res: Response): void => {
+  deleteClass = async (req: AuthRequest, res: Response): Promise<void> => {
     const classId = Number(req.params.id);
-    const existing = this.classRepo.findById(classId);
+    const existing = await this.classRepo.findById(classId);
     if (!existing) {
       res.status(404).json({ error: "Kelas tidak ditemukan." });
       return;
     }
 
-    this.classRepo.adminDelete(classId);
+    await this.classRepo.adminDelete(classId);
     res.json({ message: "Kelas berhasil dihapus." });
   };
 
-  getClassStudents = (req: AuthRequest, res: Response): void => {
+  getClassStudents = async (req: AuthRequest, res: Response): Promise<void> => {
     const classId = Number(req.params.id);
-    const existing = this.classRepo.findById(classId);
+    const existing = await this.classRepo.findById(classId);
     if (!existing) {
       res.status(404).json({ error: "Kelas tidak ditemukan." });
       return;
     }
 
-    const students = this.studentRepo.findEnrolledByClassId(classId);
+    const students = await this.studentRepo.findEnrolledByClassId(classId);
     res.json({ class: existing, students });
   };
 
-  enrollStudentToClass = (req: AuthRequest, res: Response): void => {
+  enrollStudentToClass = async (req: AuthRequest, res: Response): Promise<void> => {
     const classId = Number(req.params.id);
-    const existing = this.classRepo.findById(classId);
+    const existing = await this.classRepo.findById(classId);
     if (!existing) {
       res.status(404).json({ error: "Kelas tidak ditemukan." });
       return;
     }
 
-    const currentEnrolled = this.studentRepo.findEnrolledByClassId(classId);
+    const currentEnrolled = await this.studentRepo.findEnrolledByClassId(classId);
     const maxCapacity = Number(existing.capacity) || 0;
     if (maxCapacity > 0 && currentEnrolled.length >= maxCapacity) {
       res.status(400).json({
@@ -448,7 +446,7 @@ export class AdminHandler {
     let targetStudentId: number;
 
     if (studentId) {
-      const stu = this.studentRepo.findById(Number(studentId));
+      const stu = await this.studentRepo.findById(Number(studentId));
       if (!stu) {
         res.status(404).json({ error: "Mahasiswa tidak ditemukan." });
         return;
@@ -461,14 +459,14 @@ export class AdminHandler {
       }
       targetStudentId = stu.id;
     } else if (nim && name) {
-      const existingByNim = this.studentRepo.findByNim(String(nim));
+      const existingByNim = await this.studentRepo.findByNim(String(nim));
       if (existingByNim && !isSameProdi(existingByNim.prodi, existing.prodi)) {
         res.status(400).json({
           error: `Mahasiswa dengan NIM ${existingByNim.nim} terdaftar di prodi ${existingByNim.prodi}, tidak sesuai dengan prodi kelas (${existing.prodi}).`,
         });
         return;
       }
-      targetStudentId = this.studentRepo.upsert({
+      targetStudentId = await this.studentRepo.upsert({
         nim: String(nim),
         name: String(name),
         email: email ? String(email) : `${nim}@student.kampus.ac.id`,
@@ -480,14 +478,14 @@ export class AdminHandler {
       return;
     }
 
-    const existingEnrollment = this.studentRepo.findEnrollment(classId, targetStudentId);
+    const existingEnrollment = await this.studentRepo.findEnrollment(classId, targetStudentId);
     if (existingEnrollment) {
       res.status(400).json({ error: "Mahasiswa sudah terdaftar pada kelas ini." });
       return;
     }
 
-    const enrollmentId = this.studentRepo.enrollStudent(classId, targetStudentId);
-    this.gradeRepo.initEmptyGrade(enrollmentId);
+    const enrollmentId = await this.studentRepo.enrollStudent(classId, targetStudentId);
+    await this.gradeRepo.initEmptyGrade(enrollmentId);
 
     res.status(201).json({
       message: "Mahasiswa berhasil didaftarkan ke kelas.",
@@ -495,24 +493,24 @@ export class AdminHandler {
     });
   };
 
-  unenrollStudentFromClass = (req: AuthRequest, res: Response): void => {
+  unenrollStudentFromClass = async (req: AuthRequest, res: Response): Promise<void> => {
     const classId = Number(req.params.classId);
     const studentId = Number(req.params.studentId);
 
-    this.studentRepo.unenrollStudent(classId, studentId);
+    await this.studentRepo.unenrollStudent(classId, studentId);
     res.json({ message: "Mahasiswa berhasil dikeluarkan dari kelas." });
   };
 
-  fillClassMinimumStudents = (req: AuthRequest, res: Response): void => {
+  fillClassMinimumStudents = async (req: AuthRequest, res: Response): Promise<void> => {
     const classId = Number(req.params.id);
-    const existing = this.classRepo.findById(classId);
+    const existing = await this.classRepo.findById(classId);
     if (!existing) {
       res.status(404).json({ error: "Kelas tidak ditemukan." });
       return;
     }
 
-    const addedCount = this.fillMinimumStudentsForClass(classId, 30);
-    const updatedStudents = this.studentRepo.findEnrolledByClassId(classId);
+    const addedCount = await this.fillMinimumStudentsForClass(classId, 30);
+    const updatedStudents = await this.studentRepo.findEnrolledByClassId(classId);
 
     res.json({
       message:
@@ -524,19 +522,19 @@ export class AdminHandler {
     });
   };
 
-  private fillMinimumStudentsForClass(classId: number, minCount = 30): number {
-    const cls = this.classRepo.findById(classId);
+  private async fillMinimumStudentsForClass(classId: number, minCount = 30): Promise<number> {
+    const cls = await this.classRepo.findById(classId);
     if (!cls) return 0;
 
-    const currentEnrolled = this.studentRepo.findEnrolledByClassId(classId);
+    const currentEnrolled = await this.studentRepo.findEnrolledByClassId(classId);
     if (currentEnrolled.length >= minCount) return 0;
 
     if (Number(cls.capacity) < minCount) {
-      this.classRepo.adminUpdate(classId, { capacity: Math.max(40, minCount) });
+      await this.classRepo.adminUpdate(classId, { capacity: Math.max(40, minCount) });
     }
 
     const enrolledIds = new Set(currentEnrolled.map((s: any) => s.id));
-    const allStudents = this.studentRepo.findAll();
+    const allStudents = await this.studentRepo.findAll();
     const eligibleStudents = allStudents.filter(
       (s: any) => !enrolledIds.has(s.id) && isSameProdi(s.prodi, cls.prodi)
     );
@@ -546,8 +544,8 @@ export class AdminHandler {
 
     for (const stu of eligibleStudents) {
       if (needed <= 0) break;
-      const enrollmentId = this.studentRepo.enrollStudent(classId, stu.id);
-      this.gradeRepo.initEmptyGrade(enrollmentId);
+      const enrollmentId = await this.studentRepo.enrollStudent(classId, stu.id);
+      await this.gradeRepo.initEmptyGrade(enrollmentId);
       enrolledIds.add(stu.id);
       added++;
       needed--;
@@ -561,8 +559,8 @@ export class AdminHandler {
       while (needed > 0) {
         const genNim = `24${classId}${String(seq).padStart(4, "0")}`;
         seq++;
-        if (this.studentRepo.findByNim(genNim)) continue;
-        const newStudentId = this.studentRepo.create({
+        if (await this.studentRepo.findByNim(genNim)) continue;
+        const newStudentId = await this.studentRepo.create({
           nim: genNim,
           name: `Mahasiswa ${prodiPrefix} ${seq - 1}`,
           email: `${genNim}@student.gradia.ac.id`,
@@ -570,8 +568,8 @@ export class AdminHandler {
           prodi: cls.prodi,
           status: "Aktif",
         });
-        const enrollmentId = this.studentRepo.enrollStudent(classId, newStudentId);
-        this.gradeRepo.initEmptyGrade(enrollmentId);
+        const enrollmentId = await this.studentRepo.enrollStudent(classId, newStudentId);
+        await this.gradeRepo.initEmptyGrade(enrollmentId);
         added++;
         needed--;
       }
@@ -582,4 +580,3 @@ export class AdminHandler {
 }
 
 export const adminHandler = new AdminHandler();
-

@@ -39,17 +39,17 @@ export class GradeHandler {
     private studentRepo: StudentRepository = studentRepository
   ) {}
 
-  getGrades = (req: AuthRequest, res: Response): void => {
+  getGrades = async (req: AuthRequest, res: Response): Promise<void> => {
     const lecturerId = req.user!.id;
     const classId = Number(req.params.classId);
 
-    const classData = this.classRepo.findByIdAndLecturerId(classId, lecturerId);
+    const classData = await this.classRepo.findByIdAndLecturerId(classId, lecturerId);
     if (!classData) {
       res.status(403).json({ error: "Akses ditolak atau kelas tidak ditemukan." });
       return;
     }
 
-    const grades = this.gradeRepo.findByClassId(classId);
+    const grades = await this.gradeRepo.findByClassId(classId);
     const weights = {
       tugas: classData.weight_tugas != null ? Math.round(classData.weight_tugas * 100) : 25,
       uts: classData.weight_uts != null ? Math.round(classData.weight_uts * 100) : 35,
@@ -59,7 +59,7 @@ export class GradeHandler {
     res.json({ grades, weights });
   };
 
-  updateGrades = (req: AuthRequest, res: Response): void => {
+  updateGrades = async (req: AuthRequest, res: Response): Promise<void> => {
     const lecturerId = req.user!.id;
     const classId = Number(req.params.classId);
     const body = req.body as BatchUpdateGradesDto;
@@ -70,7 +70,7 @@ export class GradeHandler {
       return;
     }
 
-    const classData = this.classRepo.findByIdAndLecturerId(classId, lecturerId);
+    const classData = await this.classRepo.findByIdAndLecturerId(classId, lecturerId);
     if (!classData) {
       res.status(403).json({ error: "Akses ditolak atau kelas tidak ditemukan." });
       return;
@@ -87,7 +87,7 @@ export class GradeHandler {
       const wUts = Number(body.weights.uts) / 100;
       const wUas = Number(body.weights.uas) / 100;
       weightsDec = { tugas: wTugas, uts: wUts, uas: wUas };
-      this.classRepo.updateWeights(classId, weightsDec);
+      await this.classRepo.updateWeights(classId, weightsDec);
     }
 
     const preparedItems = rawItems.map((item: any) => {
@@ -106,7 +106,7 @@ export class GradeHandler {
     });
 
     try {
-      this.gradeRepo.batchUpsert(preparedItems);
+      await this.gradeRepo.batchUpsert(preparedItems);
       realtimeService.emitToClassStudents(classId, "grades_updated", {
         title: classData.title,
         code: classData.code,
@@ -130,18 +130,18 @@ export class GradeHandler {
     }
   };
 
-  getAppeals = (req: AuthRequest, res: Response): void => {
+  getAppeals = async (req: AuthRequest, res: Response): Promise<void> => {
     const classId = Number(req.params.classId);
     if (!classId) {
       res.status(400).json({ error: "Parameter classId tidak valid." });
       return;
     }
 
-    const appeals = this.gradeRepo.getAppealsByClassId(classId);
+    const appeals = await this.gradeRepo.getAppealsByClassId(classId);
     res.json({ appeals });
   };
 
-  updateAppeal = (req: AuthRequest, res: Response): void => {
+  updateAppeal = async (req: AuthRequest, res: Response): Promise<void> => {
     const appealId = Number(req.params.appealId);
     const { status, lecturer_response } = req.body;
 
@@ -155,7 +155,7 @@ export class GradeHandler {
       return;
     }
 
-    const updated = this.gradeRepo.updateAppealStatus(appealId, status, lecturer_response);
+    const updated = await this.gradeRepo.updateAppealStatus(appealId, status, lecturer_response);
     if (updated?.student_id) {
       const statusLabel = status === "approved" ? "Disetujui" : status === "rejected" ? "Ditolak" : "Diproses";
       realtimeService.emitToUser("student", Number(updated.student_id), "grade_review_updated", {
@@ -177,18 +177,18 @@ export class GradeHandler {
     });
   };
 
-  updateQuestionItems = (req: AuthRequest, res: Response): void => {
+  updateQuestionItems = async (req: AuthRequest, res: Response): Promise<void> => {
     const lecturerId = req.user!.id;
     const classId = Number(req.params.classId);
     const { enrollmentId, component, items, syncComponentScore } = req.body as UpdateQuestionItemsDto;
 
-    const classData = this.classRepo.findByIdAndLecturerId(classId, lecturerId);
+    const classData = await this.classRepo.findByIdAndLecturerId(classId, lecturerId);
     if (!classData) {
       res.status(403).json({ error: "Akses ditolak atau kelas tidak ditemukan." });
       return;
     }
 
-    const classGrades = this.gradeRepo.findByClassId(classId);
+    const classGrades = await this.gradeRepo.findByClassId(classId);
     const matchedStudent = classGrades.find((g) => Number(g.enrollment_id) === enrollmentId);
     if (!matchedStudent) {
       res.status(404).json({ error: "Mahasiswa tidak terdaftar di kelas ini." });
@@ -196,7 +196,7 @@ export class GradeHandler {
     }
 
     try {
-      this.gradeRepo.replaceQuestionItems(enrollmentId, component, items);
+      await this.gradeRepo.replaceQuestionItems(enrollmentId, component, items);
 
       let componentScore: number | null = matchedStudent[component] ?? null;
       if (syncComponentScore && items.length > 0) {
@@ -207,7 +207,7 @@ export class GradeHandler {
             ? Math.min(100, Math.round((totalScore / totalMax) * 1000) / 10)
             : 0;
 
-        const existing = this.gradeRepo.findByEnrollmentId(enrollmentId);
+        const existing = await this.gradeRepo.findByEnrollmentId(enrollmentId);
         const tugas = component === "tugas" ? componentScore : (existing?.tugas ?? null);
         const uts = component === "uts" ? componentScore : (existing?.uts ?? null);
         const uas = component === "uas" ? componentScore : (existing?.uas ?? null);
@@ -219,7 +219,7 @@ export class GradeHandler {
         };
         const { finalScore, letterGrade, status } = calculateScore(tugas, uts, uas, weightsDec);
 
-        this.gradeRepo.upsert({
+        await this.gradeRepo.upsert({
           enrollmentId,
           tugas,
           uts,
@@ -248,4 +248,3 @@ export class GradeHandler {
 }
 
 export const gradeHandler = new GradeHandler();
-

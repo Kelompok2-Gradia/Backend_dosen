@@ -7,9 +7,9 @@ import { UpdateLecturerProfileDto, UpdateLecturerPasswordDto } from "../dto/lect
 export class LecturerHandler {
   constructor(private lecturerRepo: LecturerRepository = lecturerRepository) {}
 
-  getProfile = (req: AuthRequest, res: Response): void => {
+  getProfile = async (req: AuthRequest, res: Response): Promise<void> => {
     const lecturerId = req.user!.id;
-    const lecturer = this.lecturerRepo.findById(lecturerId);
+    const lecturer = await this.lecturerRepo.findById(lecturerId);
     if (!lecturer) {
       res.status(404).json({ error: "Profil tidak ditemukan." });
       return;
@@ -32,11 +32,11 @@ export class LecturerHandler {
     });
   };
 
-  updateProfile = (req: AuthRequest, res: Response): void => {
+  updateProfile = async (req: AuthRequest, res: Response): Promise<void> => {
     const lecturerId = req.user!.id;
     const body = req.body as UpdateLecturerProfileDto;
 
-    this.lecturerRepo.update(lecturerId, {
+    await this.lecturerRepo.update(lecturerId, {
       name: body.name,
       titlePrefix: body.titlePrefix,
       titleSuffix: body.titleSuffix,
@@ -50,11 +50,11 @@ export class LecturerHandler {
     res.json({ message: "Profil dosen berhasil diperbarui." });
   };
 
-  updatePassword = (req: AuthRequest, res: Response): void => {
+  updatePassword = async (req: AuthRequest, res: Response): Promise<void> => {
     const lecturerId = req.user!.id;
     const { oldPassword, newPassword } = req.body as UpdateLecturerPasswordDto;
 
-    const user = this.lecturerRepo.findById(lecturerId);
+    const user = await this.lecturerRepo.findById(lecturerId);
     if (!user) {
       res.status(404).json({ error: "Pengguna tidak ditemukan." });
       return;
@@ -67,11 +67,10 @@ export class LecturerHandler {
     }
 
     const newHash = bcrypt.hashSync(newPassword, 10);
-    this.lecturerRepo.updatePassword(lecturerId, newHash);
+    await this.lecturerRepo.updatePassword(lecturerId, newHash);
 
     res.json({ message: "Kata sandi berhasil diperbarui." });
   };
 }
 
 export const lecturerHandler = new LecturerHandler();
-

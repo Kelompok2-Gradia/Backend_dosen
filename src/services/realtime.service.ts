@@ -59,11 +59,12 @@ class RealtimeService {
     }
   }
 
-  emitToClassStudents(classId: number, event: string, data: Record<string, any> = {}): void {
+  async emitToClassStudents(classId: number, event: string, data: Record<string, any> = {}): Promise<void> {
     try {
-      const rows = db
-        .prepare("SELECT student_id FROM class_enrollments WHERE class_id = ?")
-        .all(classId) as Array<{ student_id: number }>;
+      const rows = await db.query<{ student_id: number }>(
+        "SELECT student_id FROM class_enrollments WHERE class_id = ?",
+        [classId]
+      );
       const studentIds = new Set(rows.map((r) => Number(r.student_id)));
       const payload = { ...data, classId, timestamp: new Date().toISOString() };
 
@@ -77,29 +78,31 @@ class RealtimeService {
     }
   }
 
-  notifyStudent(studentId: number, category: string, title: string, message: string): void {
+  async notifyStudent(studentId: number, category: string, title: string, message: string): Promise<void> {
     try {
-      db.prepare(
+      await db.execute(
         `INSERT INTO notifications (student_id, category, title, message, is_read)
-         VALUES (?, ?, ?, ?, 0)`
-      ).run(studentId, category, title, message);
+         VALUES (?, ?, ?, ?, 0)`,
+        [studentId, category, title, message]
+      );
       this.emitToUser("student", studentId, "notification_created", { category, title });
     } catch {
       // Abaikan jika tabel belum siap
     }
   }
 
-  notifyClassStudents(classId: number, category: string, title: string, message: string): void {
+  async notifyClassStudents(classId: number, category: string, title: string, message: string): Promise<void> {
     try {
-      const rows = db
-        .prepare("SELECT student_id FROM class_enrollments WHERE class_id = ?")
-        .all(classId) as Array<{ student_id: number }>;
-      const stmt = db.prepare(
-        `INSERT INTO notifications (student_id, category, title, message, is_read)
-         VALUES (?, ?, ?, ?, 0)`
+      const rows = await db.query<{ student_id: number }>(
+        "SELECT student_id FROM class_enrollments WHERE class_id = ?",
+        [classId]
       );
       for (const row of rows) {
-        stmt.run(row.student_id, category, title, message);
+        await db.execute(
+          `INSERT INTO notifications (student_id, category, title, message, is_read)
+           VALUES (?, ?, ?, ?, 0)`,
+          [row.student_id, category, title, message]
+        );
         this.emitToUser("student", Number(row.student_id), "notification_created", {
           classId,
           category,
@@ -111,11 +114,12 @@ class RealtimeService {
     }
   }
 
-  emitToClassLecturer(classId: number, event: string, data: Record<string, any> = {}): void {
+  async emitToClassLecturer(classId: number, event: string, data: Record<string, any> = {}): Promise<void> {
     try {
-      const row = db
-        .prepare("SELECT lecturer_id FROM classes WHERE id = ?")
-        .get(classId) as { lecturer_id: number } | undefined;
+      const row = await db.queryOne<{ lecturer_id: number }>(
+        "SELECT lecturer_id FROM classes WHERE id = ?",
+        [classId]
+      );
       if (row?.lecturer_id) {
         this.emitToUser("dosen", row.lecturer_id, event, { ...data, classId });
       }
