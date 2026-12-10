@@ -1,4 +1,4 @@
-import nodemailer from "nodemailer";
+import nodemailer, { type TransportOptions } from "nodemailer";
 
 export interface SendResetEmailOptions {
   to: string;
@@ -55,14 +55,15 @@ export async function sendLecturerPasswordResetEmail(
     host,
     port,
     secure,
+    family: 4,
     auth: {
       user,
       pass,
     },
-    connectionTimeout: 10_000,
+    connectionTimeout: 15_000,
     greetingTimeout: 10_000,
     socketTimeout: 15_000,
-  });
+  } as TransportOptions);
 
   const safeName = escapeHtml(options.lecturerName);
   const safeResetUrl = escapeHtml(options.resetUrl);
@@ -110,6 +111,7 @@ export async function sendLecturerPasswordResetEmail(
       code === "ETIMEDOUT" ||
       code === "ESOCKET" ||
       code === "ENOTFOUND" ||
+      code === "EDNS" ||
       code === "ECONNREFUSED"
     ) {
       throw new Error(
