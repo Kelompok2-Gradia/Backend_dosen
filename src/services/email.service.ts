@@ -26,13 +26,78 @@ function escapeHtml(value: string): string {
     .replace(/'/g, "&#39;");
 }
 
-export function isEmailServiceConfigured(): boolean {
+function parseSenderFrom(rawFrom: string): { name?: string; email: string } {
+  const trimmed = rawFrom.trim();
+  const match = trimmed.match(/^(?:"?([^"]*)"?\s*)?<([^>]+)>$/);
+  if (match) {
+    const name = match[1]?.trim();
+    const email = match[2].trim();
+    return name ? { name, email } : { email };
+  }
+  return { email: trimmed };
+}
+
+function isSmtpConfigured(): boolean {
   return Boolean(
     process.env.SMTP_HOST?.trim() &&
       parseSmtpPort(process.env.SMTP_PORT) !== null &&
       process.env.SMTP_USER?.trim() &&
       process.env.SMTP_PASS?.trim()
   );
+}
+
+export function isEmailServiceConfigured(): boolean {
+  const hasBrevoApi = Boolean(
+    process.env.BREVO_API_KEY?.trim() &&
+      (process.env.SMTP_FROM?.trim() || process.env.SMTP_USER?.trim())
+  );
+  return hasBrevoApi || isSmtpConfigured();
+}
+
+async function sendViaBrevoHttpApi(params: {
+  apiKey: string;
+  from: string;
+  to: string;
+  subject: string;
+  text: string;
+  html: string;
+}): Promise<void> {
+  const sender = parseSenderFrom(params.from);
+  let response: Response;
+  try {
+    response = await fetch("https://api.brevo.com/v3/smtp/email", {
+      method: "POST",
+      headers: {
+        "api-key": params.apiKey,
+        "Content-Type": "application/json",
+        Accept: "application/json",
+      },
+      body: JSON.stringify({
+        sender,
+        to: [{ email: params.to }],
+        subject: params.subject,
+        textContent: params.text,
+        htmlContent: params.html,
+      }),
+      signal: AbortSignal.timeout(15_000),
+    });
+  } catch {
+    throw new Error(
+      "Tidak dapat terhubung ke layanan email Brevo API. Periksa koneksi jaringan server."
+    );
+  }
+
+  if (response.status === 401 || response.status === 403) {
+    throw new Error(
+      "Autentikasi Brevo API gagal. Periksa BREVO_API_KEY pada server."
+    );
+  }
+  if (!response.ok) {
+    const errText = await response.text().catch(() => "");
+    throw new Error(
+      `Gagal mengirim email melalui Brevo API (${response.status})${errText ? `: ${errText}` : "."}`
+    );
+  }
 }
 
 export async function sendLecturerPasswordResetEmail(
@@ -42,6 +107,52 @@ export async function sendLecturerPasswordResetEmail(
     throw new Error(
       "Layanan pengiriman email (SMTP) belum dikonfigurasi pada server."
     );
+  }
+
+  const safeName = escapeHtml(options.lecturerName);
+  const safeResetUrl = escapeHtml(options.resetUrl);
+  const subject = "Reset Kata Sandi Portal Dosen Gradia";
+  const text = [
+    `Halo ${options.lecturerName},`,
+    "",
+    "Kami menerima permintaan untuk mengatur ulang kata sandi akun Portal Dosen Gradia Anda.",
+    `Silakan buka tautan berikut untuk membuat kata sandi baru (berlaku ${options.expiresMinutes} menit dan hanya dapat digunakan satu kali):`,
+    options.resetUrl,
+    "",
+    "Jika Anda tidak merasa meminta reset kata sandi, abaikan email ini.",
+  ].join("\n");
+  const html = `
+        <div style="font-family: Arial, sans-serif; color: #1e293b; max-width: 520px; line-height: 1.6;">
+          <h2 style="color: #4f46e5;">Reset Kata Sandi Portal Dosen Gradia</h2>
+          <p>Halo <strong>${safeName}</strong>,</p>
+          <p>Kami menerima permintaan untuk mengatur ulang kata sandi akun dosen Anda.</p>
+          <p>Klik tombol di bawah ini untuk membuat kata sandi baru. Tautan ini berlaku selama <strong>${options.expiresMinutes} menit</strong> dan hanya dapat digunakan <strong>satu kali</strong>.</p>
+          <p style="margin: 24px 0;">
+            <a href="${safeResetUrl}" style="background-color: #4f46e5; color: #ffffff; padding: 12px 20px; text-decoration: none; border-radius: 8px; font-weight: bold; display: inline-block;">
+              Atur Ulang Kata Sandi
+            </a>
+          </p>
+          <p style="font-size: 12px; color: #64748b;">Jika tombol tidak berfungsi, salin tautan ini ke browser Anda:<br/>${safeResetUrl}</p>
+          <p style="font-size: 12px; color: #64748b;">Jika Anda tidak meminta pengaturan ulang kata sandi, abaikan email ini.</p>
+        </div>
+      `;
+
+  const brevoApiKey = process.env.BREVO_API_KEY?.trim();
+  if (brevoApiKey) {
+    const from = (
+      process.env.SMTP_FROM?.trim() ||
+      process.env.SMTP_USER?.trim() ||
+      ""
+    );
+    await sendViaBrevoHttpApi({
+      apiKey: brevoApiKey,
+      from,
+      to: options.to,
+      subject,
+      text,
+      html,
+    });
+    return;
   }
 
   const host = process.env.SMTP_HOST!.trim();
@@ -65,38 +176,13 @@ export async function sendLecturerPasswordResetEmail(
     socketTimeout: 15_000,
   } as TransportOptions);
 
-  const safeName = escapeHtml(options.lecturerName);
-  const safeResetUrl = escapeHtml(options.resetUrl);
-
   try {
     await transporter.sendMail({
       from,
       to: options.to,
-      subject: "Reset Kata Sandi Portal Dosen Gradia",
-      text: [
-        `Halo ${options.lecturerName},`,
-        "",
-        "Kami menerima permintaan untuk mengatur ulang kata sandi akun Portal Dosen Gradia Anda.",
-        `Silakan buka tautan berikut untuk membuat kata sandi baru (berlaku ${options.expiresMinutes} menit dan hanya dapat digunakan satu kali):`,
-        options.resetUrl,
-        "",
-        "Jika Anda tidak merasa meminta reset kata sandi, abaikan email ini.",
-      ].join("\n"),
-      html: `
-        <div style="font-family: Arial, sans-serif; color: #1e293b; max-width: 520px; line-height: 1.6;">
-          <h2 style="color: #4f46e5;">Reset Kata Sandi Portal Dosen Gradia</h2>
-          <p>Halo <strong>${safeName}</strong>,</p>
-          <p>Kami menerima permintaan untuk mengatur ulang kata sandi akun dosen Anda.</p>
-          <p>Klik tombol di bawah ini untuk membuat kata sandi baru. Tautan ini berlaku selama <strong>${options.expiresMinutes} menit</strong> dan hanya dapat digunakan <strong>satu kali</strong>.</p>
-          <p style="margin: 24px 0;">
-            <a href="${safeResetUrl}" style="background-color: #4f46e5; color: #ffffff; padding: 12px 20px; text-decoration: none; border-radius: 8px; font-weight: bold; display: inline-block;">
-              Atur Ulang Kata Sandi
-            </a>
-          </p>
-          <p style="font-size: 12px; color: #64748b;">Jika tombol tidak berfungsi, salin tautan ini ke browser Anda:<br/>${safeResetUrl}</p>
-          <p style="font-size: 12px; color: #64748b;">Jika Anda tidak meminta pengaturan ulang kata sandi, abaikan email ini.</p>
-        </div>
-      `,
+      subject,
+      text,
+      html,
     });
   } catch (err: any) {
     const code = err?.code;
