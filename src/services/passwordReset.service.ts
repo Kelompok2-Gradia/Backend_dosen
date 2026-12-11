@@ -61,17 +61,11 @@ export class PasswordResetService {
 
     const rawToken = crypto.randomBytes(32).toString("hex");
     const tokenHash = this.hashToken(rawToken);
-    const expiresAt = new Date(
-      Date.now() + RESET_TOKEN_TTL_MINUTES * 60 * 1000
-    )
-      .toISOString()
-      .slice(0, 19)
-      .replace("T", " ");
 
     const tokenId = await this.resetRepo.createToken({
       lecturerId: lecturer.id,
       tokenHash,
-      expiresAt,
+      ttlMinutes: RESET_TOKEN_TTL_MINUTES,
       requestedBy,
       createdByAdminId: adminId ?? null,
     });

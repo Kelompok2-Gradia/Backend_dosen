@@ -15,7 +15,7 @@ export class PasswordResetRepository {
   async createToken(params: {
     lecturerId: number;
     tokenHash: string;
-    expiresAt: string;
+    ttlMinutes: number;
     requestedBy: "self" | "admin";
     createdByAdminId?: number | null;
   }): Promise<number> {
@@ -26,11 +26,11 @@ export class PasswordResetRepository {
 
     const result = await db.execute(
       `INSERT INTO password_reset_tokens (lecturer_id, token_hash, expires_at, requested_by, created_by_admin_id)
-       VALUES (?, ?, ?, ?, ?)`,
+       VALUES (?, ?, DATE_ADD(NOW(), INTERVAL ? MINUTE), ?, ?)`,
       [
         params.lecturerId,
         params.tokenHash,
-        params.expiresAt,
+        params.ttlMinutes,
         params.requestedBy,
         params.createdByAdminId ?? null,
       ]
@@ -43,20 +43,13 @@ export class PasswordResetRepository {
     const row = await db.queryOne<PasswordResetTokenRecord>(
       `SELECT id, lecturer_id, token_hash, expires_at, used_at, requested_by, created_by_admin_id, created_at
        FROM password_reset_tokens
-       WHERE token_hash = ?`,
+       WHERE token_hash = ?
+         AND used_at IS NULL
+         AND expires_at > NOW()`,
       [tokenHash]
     );
 
-    if (!row || row.used_at !== null) {
-      return null;
-    }
-
-    const expiresMs = new Date(row.expires_at).getTime();
-    if (!Number.isFinite(expiresMs) || expiresMs <= Date.now()) {
-      return null;
-    }
-
-    return row;
+    return row ?? null;
   }
 
   async deleteById(id: number): Promise<void> {
